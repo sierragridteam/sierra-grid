@@ -14,13 +14,12 @@ name: Hourly rebuild
 # asks only when the checks passed on the commit main is at: a push whose
 # checks failed (or are still running) is not published by the clock.
 #
-# GitHub pauses scheduled workflows in a repository with no activity for 60
-# days; re-enable it under Actions if that happens.
+# There is no `schedule:` trigger: GitHub starts scheduled runs hours late,
+# drops some, and pauses them in a quiet repository. The clock is kept by
+# the site's host, which starts this workflow every hour through
+# workflow_dispatch. "Run workflow" under Actions does the same by hand.
 
 on:
-  schedule:
-    # Off the hour, where scheduled runs queue up.
-    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:

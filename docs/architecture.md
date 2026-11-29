@@ -242,7 +242,9 @@ than a tenth of the reports' revisions could not be read: both are the
 service at fault, not news. One report's revisions failing is not that: its
 page says they could not be read. A development server renders without the
 record instead, so it starts offline. `.github/workflows/rebuild.yml` asks
-Deploy to run every hour so the record stays current. It asks only when the
+Deploy to run so the record stays current; the site's host starts it every
+hour through `workflow_dispatch`, since GitHub's own schedule trigger runs
+late and drops runs. It asks only when the
 checks passed on the commit `main` is at (a dispatched Deploy runs no checks
 of its own) and no Deploy run is queued or in progress (Deploy cancels a run
 under way for a newer one, and a cancelled upload can leave pages pointing
