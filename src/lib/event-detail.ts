@@ -8,12 +8,20 @@ import { firstSaved, genericTimeline, nearPlace, readingCalls, reportProfile } f
 import { defineSparkline } from "@sierragridteam/design-system/lib/sparkline";
 import type { V1MeshTelemetryArchive } from "@sierragridteam/sdk";
 import { telemetryMetrics, telemetrySeries, type TelemetryMetric } from "./mesh-telemetry";
+import { strengthTone } from "./mesh-fleet";
+import { neighbourFacts, neighbourFeatures, neighbourSummary, neighbours, type Neighbour, type NodeLinks } from "./mesh-neighbours";
 import { data, makeContext, type Context } from "./context";
 import { fmt } from "./render";
 import { stateUrl } from "./state";
 import { changeValues, humanize, identifierList, isReading, reportChanges, reportFields, reportTitle, typeLabel, versionTotal, type Report, type Revision } from "./event-model";
 export { identifierList };
 
+/** A report's position when its shape is a single point. */
+const pointOf = (report: Report): [number, number] | undefined => {
+  const g = report.geometry?.object as { type?: string; coordinates?: unknown } | undefined;
+  const c = g?.type === "Point" && Array.isArray(g.coordinates) ? g.coordinates : undefined;
+  return c && typeof c[0] === "number" && typeof c[1] === "number" ? [c[0], c[1]] : undefined;
+};
 export const severityTone = (value: string) => ["SEVERE", "EXTREME"].includes(value) ? "alarm" as const : value === "MODERATE" ? "elevated" as const : "muted" as const;
 const displayValue = (value: string) => /^\d{4}-\d\d-\d\dT/.test(value) ? fmt(value) : value;
 /** One side of a change: a list stays a list (the diff draws its entries as identifier pills), text is formatted. */
@@ -56,18 +64,40 @@ export type DetailClose = { href: () => string; onClose: () => void };
 /** A mesh node's monitor telemetry for the Measurements card. */
 type Telemetry = { key: string; days: 1 | 7; archive?: V1MeshTelemetryArchive; loading: boolean; error: string };
 type Related = { event: Report; rule: string; confidence: string; reason: string };
-type DetailState = { related: Related[]; report?: Report; revision: string; revisions: Revision[]; next: string; loading: boolean; historyLoading: boolean; moreLoading: boolean; error: string; historyError: string; tel: Telemetry };
+/** A mesh node's observed links, for its neighbours on the map. `key` is the node they were read for. */
+type Links = { key: string; result?: NodeLinks; failed?: boolean };
+type DetailState = { links: Links; related: Related[]; report?: Report; revision: string; revisions: Revision[]; next: string; loading: boolean; historyLoading: boolean; moreLoading: boolean; error: string; historyError: string; tel: Telemetry };
 export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClose) {
   defineDataDiff(); defineGeoMap(); defineSparkline();
-  const store = createStore<DetailState>({ related: [], revision: "", revisions: [], next: "", loading: false, historyLoading: false, moreLoading: false, error: "", historyError: "", tel: { key: "", days: 1, loading: false, error: "" } });
+  const store = createStore<DetailState>({ links: { key: "" }, related: [], revision: "", revisions: [], next: "", loading: false, historyLoading: false, moreLoading: false, error: "", historyError: "", tel: { key: "", days: 1, loading: false, error: "" } });
   let lifetime: AbortController | undefined;
   let request = ctx;
   const sourceFields = (report: Report) => Object.entries(reportFields(report)).filter(([key]) => !["Status", "Severity", "Headline", "Summary", "Area", "Original report"].includes(key));
   // The pin is labelled with where exactly (cross streets, place), so the map answers "where" on its own.
-  const mapProps = (report: Report, place?: string): GeoMapProps => ({
-    label: "Reported event location", compact: true, basemap: true, featureList: false, selectable: false, labels: "selected", selected: 0,
-    data: { type: "FeatureCollection", features: [{ type: "Feature", geometry: report.geometry!.object as GeoMapProps["data"]["features"][number]["geometry"], properties: { label: place || (report.areaLabel || report.headline).split(/, near /i)[0], tone: severityTone(report.severity) === "alarm" ? "alarm" : "green" } }] },
-  });
+  const mapProps = (report: Report, place?: string, around: Neighbour[] = []): GeoMapProps => {
+    const geometry = report.geometry!.object as GeoMapProps["data"]["features"][number]["geometry"];
+    const pin = { type: "Feature" as const, geometry, properties: { kind: "subject", label: place || (report.areaLabel || report.headline).split(/, near /i)[0], tone: severityTone(report.severity) === "alarm" ? "alarm" : "green", z: 5, focus: true } };
+    const at = pointOf(report);
+    const extra = at ? neighbourFeatures(at, around, Date.now()) : [];
+    if (!extra.length) return { label: "Reported event location", compact: true, basemap: true, featureList: false, selectable: false, labels: "selected", selected: 0, data: { type: "FeatureCollection", features: [pin] } };
+    // A node with neighbours: the pin, a line to each neighbour that shares a position, and a card for the one chosen.
+    // The same nodes are listed under Related, so the map needs no list of its own.
+    const byKey = new Map(around.map(n => [n.key, n]));
+    return {
+      label: "This node, its neighbors and the links observed between them", basemap: true, featureList: false, selectable: true, labels: true, fitFocus: true,
+      data: { type: "FeatureCollection", features: [pin, ...extra] },
+      card: feature => {
+        const n = byKey.get(String(feature.properties?.key ?? ""));
+        if (!n) return nothing;
+        return html`<div class="mesh-card">
+          <p class="mesh-card__title">${n.name}</p>
+          <p class="mesh-card__status"><span class="mesh-dot" style=${`--key: var(--chart-${strengthTone[n.strength]})`}></span>${n.strength[0].toUpperCase() + n.strength.slice(1)} link${n.type ? ` · ${humanize(n.type).toLowerCase()}` : ""}</p>
+          <dl class="mesh-card__facts">${neighbourFacts(n, Date.now()).map(f => html`<div><dt>${f.label}</dt><dd>${f.value}</dd></div>`)}</dl>
+          <p class="mesh-card__more"><a href=${stateUrl({ ...ctx.state, topic: "events", layer: "ALL", eventStatus: "all", record: `meshcore:${n.key}`, revision: "", autoSelect: true })}>Open this node</a></p>
+        </div>`;
+      },
+    };
+  };
   region(host, store, s => {
     const report = s.report;
     if (!report) return html`${s.error ? callout(s.error, { tone: "brass" }) : s.loading ? html`<p role="status">Loading report…</p>` : nothing}`;
@@ -100,10 +130,21 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     // What the service links to this report (a fire and its evacuations, an outage in a storm), strongest link first.
     const rank = (r: Related) => ["RELATION_HIGH", "RELATION_MEDIUM", "RELATION_LOW", "RELATION_CONTEXT"].indexOf(r.confidence);
     const related = [...s.related].sort((a, b) => (rank(a) < 0 ? 9 : rank(a)) - (rank(b) < 0 ? 9 : rank(b)) || Number(b.event.status === "ACTIVE") - Number(a.event.status === "ACTIVE"));
-    const relatedCard = related.length ? block("Related", html`<ul class="report-related">${related.slice(0, 6).map(r => html`<li>
+    const relatedRow = (r: Related) => html`<li>
       <a href=${stateUrl({ ...ctx.state, topic: "events", layer: "ALL", eventStatus: "all", record: r.event.id, revision: "", autoSelect: true })}>${reportTitle(r.event)}</a>
       <span class="meta">${typeLabel(r.event.layer)} · ${humanize(r.event.status)}${r.reason ? html` · ${r.reason}` : nothing}</span>
-    </li>`)}</ul>${related.length > 6 ? html`<p class="meta">${related.length - 6} more not shown.</p>` : nothing}`) : nothing;
+    </li>`;
+    // A well-connected mesh node has dozens of neighbours: the first few, the rest one click away.
+    const shownRelated = report.mesh ? 8 : 6;
+    const relatedCard = related.length ? block(report.mesh ? "Related nodes" : "Related", html`<ul class="report-related">${related.slice(0, shownRelated).map(relatedRow)}</ul>
+      ${related.length > shownRelated ? html`<details class="report-older"><summary>Show ${related.length - shownRelated} more</summary><ul class="report-related">${related.slice(shownRelated).map(relatedRow)}</ul></details>` : nothing}`) : nothing;
+    // Neighbours describe the mesh now, so they are not drawn on an old revision of the node.
+    const meshKey = !s.revision ? report.mesh?.publicKey?.toLowerCase() : undefined;
+    const links = meshKey && s.links.key === meshKey ? s.links : undefined;
+    const around = meshKey && links?.result ? neighbours(meshKey, links.result, pointOf(report)) : [];
+    const neighbourNote = !meshKey || !links ? nothing
+      : links.failed ? html`<p class="meta report-map-note">This node's links could not be loaded, so its neighbors are not drawn.</p>`
+      : links.result ? html`<p class="meta report-map-note">${neighbourSummary(around, links.result.window, !!pointOf(report))}${around.some(n => n.coordinates) && pointOf(report) ? " Line colour is the link's best signal, width its traffic." : ""}</p>` : nothing;
     const total = versionTotal(report, ordered.length);
     const versionsLink = html`<a href="#report-versions" @click=${(event: MouseEvent) => { event.preventDefault(); host.querySelector("#report-versions")?.scrollIntoView({ block: "start" }); }}>${total === 1 ? "1 version" : `${total} versions`}</a>`;
     // Known only when revision 1 is loaded: the oldest loaded revision of a longer history is not the first save.
@@ -132,7 +173,8 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
       ${profile?.stats.length ? html`<div class="stats stats--compact">${profile.stats.map(item => stat({ label: item.label, value: item.value, sub: item.progress ? undefined : item.sub, extra: item.progress ? progress({ value: item.progress.value, label: item.label, text: item.progress.text }) : undefined }))}</div>` : nothing}
       ${hasMain ? html`<div class="columns columns--wide-narrow report-columns">
         <div class="report-main">
-          ${report.geometry?.object ? html`<sierra-geo-map .props=${mapProps(report, profile?.place)}></sierra-geo-map>` : nothing}
+          ${report.geometry?.object ? html`<sierra-geo-map .props=${mapProps(report, profile?.place, around)}></sierra-geo-map>` : nothing}
+          ${neighbourNote}
           ${summaryCard}
           ${details}
         </div>
@@ -179,6 +221,16 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     store.set({ tel: { ...t, ...change } });
     if (change.days && change.days !== t.days) void loadTelemetry();
   }
+  /** A mesh node's links, read once per node: its neighbours for the map. */
+  async function loadLinks() {
+    const key = store.get().report?.mesh?.publicKey?.toLowerCase(), active = request;
+    if (!key || store.get().links.key === key) return;
+    store.set({ links: { key } });
+    try {
+      const result = await data(active.client.listMeshLinks({ node: key } as Parameters<typeof active.client.listMeshLinks>[0]));
+      if (!active.signal.aborted && store.get().links.key === key) store.set({ links: { key, result: result as unknown as NodeLinks } });
+    } catch { if (!active.signal.aborted && store.get().links.key === key) store.set({ links: { key, failed: true } }); }
+  }
   async function loadTelemetry() {
     const s = store.get(), key = s.report?.mesh?.publicKey, active = request;
     if (!key) return;
@@ -206,7 +258,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     lifetime?.abort(); lifetime = new AbortController();
     const signal = AbortSignal.any([ctx.signal, lifetime.signal]);
     const active = request = makeContext(ctx.root, { ...ctx.state }, signal);
-    store.set({ tel: { key: "", days: store.get().tel.days, loading: false, error: "" }, related: [], report: seed, revision, revisions: [], next: "", loading: !!id, historyLoading: !!id, moreLoading: false, error: "", historyError: "" });
+    store.set({ links: { key: "" }, tel: { key: "", days: store.get().tel.days, loading: false, error: "" }, related: [], report: seed, revision, revisions: [], next: "", loading: !!id, historyLoading: !!id, moreLoading: false, error: "", historyError: "" });
     if (!id) return;
     // Related reports and the shape (lists are read without shapes) fill in when they arrive.
     void data(active.client.listRelatedEvents(id)).then(r => { if (!signal.aborted) store.set({ related: r.related as unknown as Related[] }); }, () => {});
@@ -214,6 +266,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
       void data(active.client.getEvent(id)).then(full => { const now = store.get().report; if (!signal.aborted && now?.id === id) store.set({ report: { ...now, geometry: full.geometry } }); }, () => {});
     // A node's measurements do not wait for its history.
     if (seed?.mesh && (seed.mesh.telemetry as { admin?: unknown } | undefined)?.admin) void loadTelemetry();
+    if (seed?.mesh && !revision) void loadLinks();
     const historyPromise = data(active.client.getEventHistory(id, { pageSize: 50, kind: EVERY_KIND })).then(value => ({ ok: true as const, value }), () => ({ ok: false as const }));
     if (!seed && !revision) {
       try { const report = await data(active.client.getEvent(id)); if (!signal.aborted) store.set({ report }); }
@@ -237,5 +290,6 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     store.set({ revisions, next, historyError, loading: false, historyLoading: false });
     const loaded = store.get().report;
     if (loaded?.mesh && (loaded.mesh.telemetry as { admin?: unknown } | undefined)?.admin && !store.get().tel.archive && !store.get().tel.loading) void loadTelemetry();
+    if (loaded?.mesh && !revision) void loadLinks();
   };
 }
