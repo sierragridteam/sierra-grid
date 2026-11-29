@@ -34,6 +34,13 @@ test("event filters and selection are shareable, and the homepage feed uses live
   await page.locator("#overview-summary").getByRole("link", { name: "Browse all events" }).click(); await ready(page);
   await page.locator(".feed-item a").first().click(); await ready(page);
   await expect(page.locator("#browser-detail h2")).toBeVisible();
+  // The newest report may have no shape (a burn-day status has none): the map's controls are checked on the first that has one.
+  const items = await page.locator(".feed-item a").count();
+  for (let i = 0; i < Math.min(items, 12) && !(await page.locator("#browser-detail sierra-geo-map").count()); i++) {
+    await page.locator(".feed-item a").nth(i).click(); await ready(page);
+    await expect(page.locator("#browser-detail h2")).toBeVisible();
+    await page.locator("#browser-detail sierra-geo-map").waitFor({ timeout: 3000 }).catch(() => {});
+  }
   await expect(page.locator("#browser-detail sierra-geo-map .maplibregl-ctrl-top-right")).toHaveCSS("position", "absolute");
   await page.getByRole("link", { name: "Close report", exact: true }).click(); await ready(page);
   await page.locator("#browser-type").click();
