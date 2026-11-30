@@ -71,8 +71,6 @@ function viewCorners(at: [number, number]) {
   }));
 }
 
-const beyondView = (n: Neighbour) => n.distanceKm !== undefined && n.distanceKm > VIEW_KM;
-
 /**
  * Lines to the neighbours that share a position, and their points. The lines
  * are muted so the node and the land stay the subject; width is the link's
@@ -110,9 +108,7 @@ export function neighbourSummary(list: Neighbour[], window: string, placedSelf: 
   const count = `${list.length} ${list.length === 1 ? "neighbor" : "neighbors"} observed in the last ${windowText(window)}`;
   const missing = list.length - placed;
   if (!placedSelf) return `${count}. This node shares no position, so they are not drawn.`;
-  const far = list.filter((n) => n.coordinates && beyondView(n)).length;
-  const beyond = far ? ` ${far} ${far === 1 ? "is" : "are"} beyond the map's first view: drag or zoom out to see ${far === 1 ? "it" : "them"}.` : "";
-  return (missing ? `${count}; ${missing} ${missing === 1 ? "shares" : "share"} no position and ${missing === 1 ? "is" : "are"} not drawn.` : `${count}.`) + beyond;
+  return (missing ? `${count}; ${missing} ${missing === 1 ? "shares" : "share"} no position and ${missing === 1 ? "is" : "are"} not drawn.` : `${count}.`);
 }
 
 /** One neighbour's link as the map card states it. */

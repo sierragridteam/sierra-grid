@@ -63,12 +63,12 @@ test("the first view is a set distance around the node, however far its links ru
     assert.ok(Math.abs(north - east) < 0.1 && north > VIEW_KM / 2 && north < VIEW_KM);
   }
   const list = neighbours(me, wide, at);
-  assert.equal(neighbourSummary(list, "72h", true), "5 neighbors observed in the last 72 h; 2 share no position and are not drawn. 2 are beyond the map's first view: drag or zoom out to see them.");
+  assert.equal(neighbourSummary(list, "72h", true), "5 neighbors observed in the last 72 h; 2 share no position and are not drawn.");
 });
 
 test("the note counts every neighbour and says which could not be drawn; none observed is not none", () => {
   const list = neighbours(me, result, at);
-  assert.equal(neighbourSummary(list, "72h", true), "4 neighbors observed in the last 72 h; 2 share no position and are not drawn. 1 is beyond the map's first view: drag or zoom out to see it.");
+  assert.equal(neighbourSummary(list, "72h", true), "4 neighbors observed in the last 72 h; 2 share no position and are not drawn.");
   assert.equal(neighbourSummary(list.slice(0, 1), "72h", true), "1 neighbor observed in the last 72 h.");
   assert.equal(neighbourSummary(list, "72h", false), "4 neighbors observed in the last 72 h. This node shares no position, so they are not drawn.");
   assert.match(neighbourSummary([], "72h", true), /^No neighbors observed in the last 72 h\. .*does not mean it has none\.$/);
