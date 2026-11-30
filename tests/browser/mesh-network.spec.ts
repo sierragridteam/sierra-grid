@@ -176,3 +176,46 @@ test("a page-sized map does not move the page while it loads", async ({ page }) 
   expect(Math.abs(await height() - reserved)).toBeLessThan(2);
   expect(Math.abs(loading - reserved)).toBeLessThan(2);
 });
+
+test("a node's report draws its neighbors on the map and says how many there are", async ({ page }) => {
+  const near = "ab".repeat(32), unplaced = "cd".repeat(32);
+  // The node's own links, answered here so the count and the drawing are known.
+  await page.route("https://data.sierragridteam.org/api/v1/mesh/links?node=*", route => {
+    const node = new URL(route.request().url()).searchParams.get("node")!;
+    const seen = new Date(Date.now() - 5 * 60_000).toISOString();
+    return answer(() => ({
+      window: "72h", generatedAt: new Date().toISOString(), node,
+      links: [
+        { a: node, b: near, observations: 120, daysActive: 3, firstSeen: seen, lastSeen: seen, bestSnr: 9.5 },
+        { a: unplaced, b: node, observations: 4, daysActive: 1, firstSeen: seen, lastSeen: seen, bestSnr: -2 },
+      ],
+      nodes: {
+        [near]: { name: "SIERRA Test Ridge", nodeType: "repeater", status: "ACTIVE", lastHeardAt: seen, lastRelayedAt: seen, location: { lat: 38.4, lng: -120.1 } },
+        [unplaced]: { name: "Unplaced Radio", nodeType: "companion", status: "ACTIVE", lastHeardAt: seen, lastRelayedAt: null, location: null },
+      },
+    }))(route);
+  });
+  await page.goto("/mesh/"); await ready(page);
+  const row = page.locator("#mesh-node-rows tr").filter({ hasText: /Reachable/ }).first();
+  test.skip(!(await row.count()), "No monitored node in the live directory");
+  await row.locator("a").click(); await ready(page);
+  const detail = page.locator("#browser-detail");
+  await expect(detail.getByText("2 observed in the last 72 h · 1 not drawn: no shared position")).toBeVisible({ timeout: 30000 });
+  await expect(detail.locator(".report-map-note")).toHaveCount(0);
+  // The pin, two unseen corners that set the first view, then a line and a point for the one neighbour that shares a position.
+  const map = detail.locator("sierra-geo-map");
+  await expect.poll(() => map.evaluate((el: any) => el.props.data.features.map((f: any) => f.properties.kind).join(","))).toBe("subject,view,view,link,neighbour");
+  expect(await map.evaluate((el: any) => el.props.data.features[4].properties.label)).toBe("SIERRA Test Ridge");
+});
+
+test("a node's links that cannot be read are said, and the report still shows the node", async ({ page }) => {
+  await page.route("https://data.sierragridteam.org/api/v1/mesh/links?node=*", route => route.abort());
+  await page.goto("/mesh/"); await ready(page);
+  const row = page.locator("#mesh-node-rows tr").filter({ hasText: /Reachable/ }).first();
+  test.skip(!(await row.count()), "No monitored node in the live directory");
+  await row.locator("a").click(); await ready(page);
+  const detail = page.locator("#browser-detail");
+  await expect(detail.getByText("Neighbors", { exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(detail.getByText("Could not be loaded", { exact: true })).toBeVisible();
+  await expect(detail.locator("sierra-geo-map")).toBeVisible();
+});
