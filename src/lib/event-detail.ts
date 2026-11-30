@@ -8,7 +8,6 @@ import { firstSaved, genericTimeline, nearPlace, readingCalls, reportProfile } f
 import { defineSparkline } from "@sierragridteam/design-system/lib/sparkline";
 import type { V1MeshTelemetryArchive } from "@sierragridteam/sdk";
 import { telemetryMetrics, telemetrySeries, type TelemetryMetric } from "./mesh-telemetry";
-import { strengthTone } from "./mesh-fleet";
 import { neighbourFacts, neighbourFeatures, neighbourSummary, neighbours, type Neighbour, type NodeLinks } from "./mesh-neighbours";
 import { data, makeContext, type Context } from "./context";
 import { fmt } from "./render";
@@ -78,7 +77,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const geometry = report.geometry!.object as GeoMapProps["data"]["features"][number]["geometry"];
     const pin = { type: "Feature" as const, geometry, properties: { kind: "subject", label: place || (report.areaLabel || report.headline).split(/, near /i)[0], tone: severityTone(report.severity) === "alarm" ? "alarm" : "green", z: 5, focus: true } };
     const at = pointOf(report);
-    const extra = at ? neighbourFeatures(at, around, Date.now()) : [];
+    const extra = at ? neighbourFeatures(at, around) : [];
     if (!extra.length) return { label: "Reported event location", compact: true, basemap: true, featureList: false, selectable: false, labels: "selected", selected: 0, data: { type: "FeatureCollection", features: [pin] } };
     // A node with neighbours: the pin, a line to each neighbour that shares a position, and a card for the one chosen.
     // The same nodes are listed under Related, so the map needs no list of its own.
@@ -91,7 +90,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
         if (!n) return nothing;
         return html`<div class="mesh-card">
           <p class="mesh-card__title">${n.name}</p>
-          <p class="mesh-card__status"><span class="mesh-dot" style=${`--key: var(--chart-${strengthTone[n.strength]})`}></span>${n.strength[0].toUpperCase() + n.strength.slice(1)} link${n.type ? ` · ${humanize(n.type).toLowerCase()}` : ""}</p>
+          <p class="mesh-card__status">Neighbor${n.type ? ` · ${humanize(n.type).toLowerCase()}` : ""}</p>
           <dl class="mesh-card__facts">${neighbourFacts(n, Date.now()).map(f => html`<div><dt>${f.label}</dt><dd>${f.value}</dd></div>`)}</dl>
           <p class="mesh-card__more"><a href=${stateUrl({ ...ctx.state, topic: "events", layer: "ALL", eventStatus: "all", record: `meshcore:${n.key}`, revision: "", autoSelect: true })}>Open this node</a></p>
         </div>`;
@@ -144,7 +143,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const around = meshKey && links?.result ? neighbours(meshKey, links.result, pointOf(report)) : [];
     const neighbourNote = !meshKey || !links ? nothing
       : links.failed ? html`<p class="meta report-map-note">This node's links could not be loaded, so its neighbors are not drawn.</p>`
-      : links.result ? html`<p class="meta report-map-note">${neighbourSummary(around, links.result.window, !!pointOf(report))}${around.some(n => n.coordinates) && pointOf(report) ? " Line colour is the link's best signal, width its traffic." : ""}</p>` : nothing;
+      : links.result ? html`<p class="meta report-map-note">${neighbourSummary(around, links.result.window, !!pointOf(report))}${around.some(n => n.coordinates) && pointOf(report) ? " A wider line carried more packets." : ""}</p>` : nothing;
     const total = versionTotal(report, ordered.length);
     const versionsLink = html`<a href="#report-versions" @click=${(event: MouseEvent) => { event.preventDefault(); host.querySelector("#report-versions")?.scrollIntoView({ block: "start" }); }}>${total === 1 ? "1 version" : `${total} versions`}</a>`;
     // Known only when revision 1 is loaded: the oldest loaded revision of a longer history is not the first save.

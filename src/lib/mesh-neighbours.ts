@@ -3,12 +3,14 @@
  * link with, as map features and as a line of text. Pure, so what is drawn
  * and what is said are tested.
  *
- * The input is `GET /api/v1/mesh/links?node=`. A link is an inference from
- * packet paths the Grid could resolve without guessing: a missing neighbour
- * was not observed, which is not the same as not there. A neighbour that
+ * The input is `GET /api/v1/mesh/links?node=`. A link is one radio hop: an
+ * advert's path named the two nodes one right after the other, and the Grid
+ * could pin both down. A missing neighbour was not observed, which is not the
+ * same as not there. The link's `bestSnr` is not shown: it is the receiving
+ * gateway's reading of a packet's last hop, not of this link. A neighbour that
  * shares no position cannot be drawn; it is counted, never placed.
  */
-import { ageText, linkStrength, linkWeight, strengthTone } from "./mesh-fleet.ts";
+import { ageText, linkWeight } from "./mesh-fleet.ts";
 
 export type NodeLinks = {
   window: string;
@@ -18,14 +20,12 @@ export type NodeLinks = {
 
 export type Neighbour = {
   key: string; name: string; type: string;
-  observations: number; bestSnr: number; strength: ReturnType<typeof linkStrength>;
+  observations: number;
   lastSeen: number;
   coordinates?: [number, number];
   /** Straight-line distance from the node, when both share a position. */
   distanceKm?: number;
 };
-
-const HOUR = 3_600_000;
 
 export function distanceKm(a: [number, number], b: [number, number]) {
   const rad = Math.PI / 180, dLat = (b[1] - a[1]) * rad, dLng = (b[0] - a[0]) * rad;
@@ -46,44 +46,56 @@ export function neighbours(key: string, result: NodeLinks, at?: [number, number]
     const coordinates = loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng) && (loc.lat !== 0 || loc.lng !== 0) ? [loc.lng, loc.lat] as [number, number] : undefined;
     out.set(other, {
       key: other, name: ref?.name || `Node ${other.slice(0, 8)}`, type: ref?.nodeType ?? "",
-      observations: l.observations, bestSnr: l.bestSnr, strength: linkStrength(l.bestSnr), lastSeen: Date.parse(l.lastSeen),
+      observations: l.observations, lastSeen: Date.parse(l.lastSeen),
       coordinates, distanceKm: at && coordinates ? distanceKm(at, coordinates) : undefined,
     });
   }
   return [...out.values()].sort((x, y) => y.observations - x.observations || x.name.localeCompare(y.name));
 }
 
-/** Neighbours within this distance set the map's first view; farther ones are drawn but start outside it. */
-export const NEAR_KM = 50;
+/**
+ * The map's first view reaches this far from the node in each direction, and
+ * no farther however far its links run: the report is about the node and the
+ * country around it. From SIERRA Forest Meadows that just takes in Angels Camp.
+ */
+export const VIEW_KM = 16;
+/** Where the fitted corners sit: the map pads its fit for labels, which on a report's narrow map adds about half again. */
+const FIT_KM = 11;
 
-/** The placed neighbours the map first fits to: those within NEAR_KM, or all of them when none is that near. */
-function nearby(placed: Neighbour[]) {
-  const near = placed.filter((n) => n.distanceKm !== undefined && n.distanceKm <= NEAR_KM);
-  return new Set((near.length ? near : placed).map((n) => n.key));
+/** Two unseen points at opposite corners of the first view, for the map to fit. */
+function viewCorners(at: [number, number]) {
+  const dLat = FIT_KM / 111.2, dLng = dLat / Math.cos(at[1] * Math.PI / 180);
+  return [[at[0] - dLng, at[1] - dLat], [at[0] + dLng, at[1] + dLat]].map((coordinates) => ({
+    type: "Feature" as const, geometry: { type: "Point" as const, coordinates: coordinates as [number, number] },
+    properties: { kind: "view", focus: true, opacity: 0, radius: 0, z: 0 },
+  }));
 }
 
+const beyondView = (n: Neighbour) => n.distanceKm !== undefined && n.distanceKm > VIEW_KM;
+
 /**
- * Lines to the neighbours that share a position, and their points. Colour is
- * the link's best signal, width its share of the busiest link's traffic, as
- * on the Mesh page. The map fits the node and its nearby neighbours (`focus`):
- * a hilltop repeater links to nodes a hundred kilometres off, and fitting
- * those would shrink the node's own surroundings to a dot. The far links
- * still leave the view in their direction and are there on zooming out. The
- * node's own pin is the caller's and comes first.
+ * Lines to the neighbours that share a position, and their points. The lines
+ * are muted so the node and the land stay the subject; width is the link's
+ * share of the busiest link's traffic. The map fits a fixed distance around
+ * the node (`focus` on two unseen corner points): a hilltop repeater links to
+ * nodes a hundred kilometres off, and fitting those would shrink the node's
+ * own surroundings to a dot. Far links leave the view in their direction and
+ * their nodes are there on dragging or zooming out. The node's own pin is the
+ * caller's and comes first.
  */
-export function neighbourFeatures(at: [number, number], list: Neighbour[], now: number) {
+export function neighbourFeatures(at: [number, number], list: Neighbour[]) {
   const placed = list.filter((n) => n.coordinates);
+  if (!placed.length) return [];
   const busiest = Math.max(1, ...placed.map((n) => n.observations));
-  const focus = nearby(placed);
   const lines = placed.map((n) => ({
     type: "Feature" as const, geometry: { type: "LineString" as const, coordinates: [at, n.coordinates!] },
-    properties: { kind: "link", key: n.key, label: `Link to ${n.name}`, tone: strengthTone[n.strength], weight: linkWeight(n.observations, busiest), opacity: 0.8, z: 2, flow: now - n.lastSeen <= HOUR },
+    properties: { kind: "link", key: n.key, label: `Link to ${n.name}`, tone: "muted", weight: Math.max(1, 0.6 * linkWeight(n.observations, busiest)), opacity: 0.3, z: 2 },
   }));
   const points = placed.map((n) => ({
     type: "Feature" as const, geometry: { type: "Point" as const, coordinates: n.coordinates! },
-    properties: { kind: "neighbour", key: n.key, label: n.name, shortLabel: n.name.replace(/^SIERRA /, ""), tone: "muted", radius: 5, z: 3, focus: focus.has(n.key) },
+    properties: { kind: "neighbour", key: n.key, label: n.name, shortLabel: n.name.replace(/^SIERRA /, ""), tone: "muted", radius: 5, z: 3 },
   }));
-  return [...lines, ...points];
+  return [...viewCorners(at), ...lines, ...points];
 }
 
 const windowText = (window: string) => {
@@ -98,15 +110,14 @@ export function neighbourSummary(list: Neighbour[], window: string, placedSelf: 
   const count = `${list.length} ${list.length === 1 ? "neighbor" : "neighbors"} observed in the last ${windowText(window)}`;
   const missing = list.length - placed;
   if (!placedSelf) return `${count}. This node shares no position, so they are not drawn.`;
-  const drawn = list.filter((n) => n.coordinates), far = drawn.length - nearby(drawn).size;
-  const beyond = far ? ` ${far} ${far === 1 ? "is" : "are"} more than ${NEAR_KM} km away: zoom out to see ${far === 1 ? "it" : "them"}.` : "";
+  const far = list.filter((n) => n.coordinates && beyondView(n)).length;
+  const beyond = far ? ` ${far} ${far === 1 ? "is" : "are"} beyond the map's first view: drag or zoom out to see ${far === 1 ? "it" : "them"}.` : "";
   return (missing ? `${count}; ${missing} ${missing === 1 ? "shares" : "share"} no position and ${missing === 1 ? "is" : "are"} not drawn.` : `${count}.`) + beyond;
 }
 
 /** One neighbour's link as the map card states it. */
 export function neighbourFacts(n: Neighbour, now: number) {
   return [
-    { label: "Best SNR", value: `${n.bestSnr.toFixed(1)} dB` },
     { label: "Packets", value: n.observations.toLocaleString("en-US") },
     { label: "Last seen", value: Number.isFinite(n.lastSeen) ? `${ageText(now - n.lastSeen)} ago` : "—" },
     ...(n.distanceKm === undefined ? [] : [{ label: "Distance", value: `${n.distanceKm < 10 ? n.distanceKm.toFixed(1) : Math.round(n.distanceKm)} km` }]),
