@@ -200,7 +200,8 @@ test("a node's report draws its neighbors on the map and says how many there are
   test.skip(!(await row.count()), "No monitored node in the live directory");
   await row.locator("a").click(); await ready(page);
   const detail = page.locator("#browser-detail");
-  await expect(detail.locator(".report-map-note")).toContainText("2 neighbors observed in the last 72 h; 1 shares no position and is not drawn.", { timeout: 30000 });
+  await expect(detail.getByText("2 observed in the last 72 h · 1 not drawn: no shared position")).toBeVisible({ timeout: 30000 });
+  await expect(detail.locator(".report-map-note")).toHaveCount(0);
   // The pin, two unseen corners that set the first view, then a line and a point for the one neighbour that shares a position.
   const map = detail.locator("sierra-geo-map");
   await expect.poll(() => map.evaluate((el: any) => el.props.data.features.map((f: any) => f.properties.kind).join(","))).toBe("subject,view,view,link,neighbour");
@@ -214,6 +215,7 @@ test("a node's links that cannot be read are said, and the report still shows th
   test.skip(!(await row.count()), "No monitored node in the live directory");
   await row.locator("a").click(); await ready(page);
   const detail = page.locator("#browser-detail");
-  await expect(detail.locator(".report-map-note")).toContainText("links could not be loaded", { timeout: 30000 });
+  await expect(detail.getByText("Neighbors", { exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(detail.getByText("Could not be loaded", { exact: true })).toBeVisible();
   await expect(detail.locator("sierra-geo-map")).toBeVisible();
 });

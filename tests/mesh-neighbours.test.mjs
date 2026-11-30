@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { distanceKm, neighbourFacts, neighbourFeatures, VIEW_KM, neighbourSummary, neighbours } from "../src/lib/mesh-neighbours.ts";
+import { distanceKm, neighbourFacts, neighbourFeatures, VIEW_KM, neighbourStat, neighbours } from "../src/lib/mesh-neighbours.ts";
 
 const now = Date.parse("2026-11-29T12:00:00Z");
 const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
@@ -63,15 +63,15 @@ test("the first view is a set distance around the node, however far its links ru
     assert.ok(Math.abs(north - east) < 0.1 && north > VIEW_KM / 2 && north < VIEW_KM);
   }
   const list = neighbours(me, wide, at);
-  assert.equal(neighbourSummary(list, "72h", true), "5 neighbors observed in the last 72 h; 2 share no position and are not drawn.");
+  assert.equal(neighbourStat(list, "72h", true), "5 observed in the last 72 h · 2 not drawn: no shared position");
 });
 
-test("the note counts every neighbour and says which could not be drawn; none observed is not none", () => {
+test("the stat counts every neighbour and says which could not be drawn; none observed is not none", () => {
   const list = neighbours(me, result, at);
-  assert.equal(neighbourSummary(list, "72h", true), "4 neighbors observed in the last 72 h; 2 share no position and are not drawn.");
-  assert.equal(neighbourSummary(list.slice(0, 1), "72h", true), "1 neighbor observed in the last 72 h.");
-  assert.equal(neighbourSummary(list, "72h", false), "4 neighbors observed in the last 72 h. This node shares no position, so they are not drawn.");
-  assert.match(neighbourSummary([], "72h", true), /^No neighbors observed in the last 72 h\. .*does not mean it has none\.$/);
+  assert.equal(neighbourStat(list, "72h", true), "4 observed in the last 72 h · 2 not drawn: no shared position");
+  assert.equal(neighbourStat(list.slice(0, 1), "72h", true), "1 observed in the last 72 h");
+  assert.equal(neighbourStat(list, "72h", false), "4 observed in the last 72 h · not drawn: this node shares no position");
+  assert.equal(neighbourStat([], "72h", true), "None observed in the last 72 h");
 });
 
 test("a neighbour's card states the link: traffic, when, and distance when both are placed", () => {

@@ -101,14 +101,17 @@ const windowText = (window: string) => {
   return hours ? `${hours} h` : window;
 };
 
-/** The line under the map: how many neighbours, over what window, and how many could not be drawn. */
-export function neighbourSummary(list: Neighbour[], window: string, placedSelf: boolean) {
-  if (!list.length) return `No neighbors observed in the last ${windowText(window)}. Links are learned only from packet paths the Grid could resolve, so this does not mean it has none.`;
-  const placed = placedSelf ? list.filter((n) => n.coordinates).length : 0;
-  const count = `${list.length} ${list.length === 1 ? "neighbor" : "neighbors"} observed in the last ${windowText(window)}`;
-  const missing = list.length - placed;
-  if (!placedSelf) return `${count}. This node shares no position, so they are not drawn.`;
-  return (missing ? `${count}; ${missing} ${missing === 1 ? "shares" : "share"} no position and ${missing === 1 ? "is" : "are"} not drawn.` : `${count}.`);
+/**
+ * The Neighbors line of the report's Mesh activity: how many, over what
+ * window, and how many the map cannot draw. "None observed" is not "none":
+ * links are learned only from paths the Grid could resolve.
+ */
+export function neighbourStat(list: Neighbour[], window: string, placedSelf: boolean) {
+  const span = `in the last ${windowText(window)}`;
+  if (!list.length) return `None observed ${span}`;
+  const unplaced = list.filter((n) => !n.coordinates).length;
+  const note = !placedSelf ? "not drawn: this node shares no position" : unplaced ? `${unplaced} not drawn: no shared position` : "";
+  return [`${list.length} observed ${span}`, note].filter(Boolean).join(" · ");
 }
 
 /** One neighbour's link as the map card states it. */

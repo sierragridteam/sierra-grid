@@ -8,7 +8,7 @@ import { firstSaved, genericTimeline, nearPlace, readingCalls, reportProfile } f
 import { defineSparkline } from "@sierragridteam/design-system/lib/sparkline";
 import type { V1MeshTelemetryArchive } from "@sierragridteam/sdk";
 import { telemetryMetrics, telemetrySeries, type TelemetryMetric } from "./mesh-telemetry";
-import { neighbourFacts, neighbourFeatures, neighbourSummary, neighbours, type Neighbour, type NodeLinks } from "./mesh-neighbours";
+import { neighbourFacts, neighbourFeatures, neighbourStat, neighbours, type Neighbour, type NodeLinks } from "./mesh-neighbours";
 import { data, makeContext, type Context } from "./context";
 import { fmt } from "./render";
 import { stateUrl } from "./state";
@@ -121,8 +121,16 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const moments = profile ?? genericTimeline(report, s.revisions);
     const reported = moments.timeline.find(m => m.label === "Reported");
     const linkedSource = /^https?:\/\//.test(sourceUrl) ? html`<a href=${sourceUrl} target="_blank" rel="noopener noreferrer">${attribution} ↗</a>` : attribution;
+    // Neighbours describe the mesh now, so they are not drawn on an old revision of the node.
+    const meshKey = !s.revision ? report.mesh?.publicKey?.toLowerCase() : undefined;
+    const links = meshKey && s.links.key === meshKey ? s.links : undefined;
+    const around = meshKey && links?.result ? neighbours(meshKey, links.result, pointOf(report)) : [];
+    // The count sits with the node's other mesh facts; the map stays a map.
+    const neighbourLine = !meshKey || !links ? undefined
+      : links.failed ? "Could not be loaded"
+      : links.result ? neighbourStat(around, links.result.window, !!pointOf(report)) : undefined;
     const details = profile
-      ? profile.sections.map(section => block(section.title, propertyList({ label: section.title, items: section.items })))
+      ? profile.sections.map(section => block(section.title, propertyList({ label: section.title, items: section.title === "Mesh activity" && neighbourLine ? [...section.items, { label: "Neighbors", value: neighbourLine }] : section.items })))
       : fields.length ? [block("Details", html`${groupFields(fields).map(([group, items]) => html`${group ? html`<h4 class="kicker report-group">${group}</h4>` : nothing}${propertyList({ label: group || "Details", items })}`)}`)] : [];
     const telemetryCard = report.mesh && (report.mesh.telemetry as { admin?: unknown } | undefined)?.admin ? measurements(s.tel) : nothing;
     const timelineCard = block(moments.timelineDay ? `Timeline · ${moments.timelineDay}` : "Timeline", html`${timeline({ label: "Report timeline", items: moments.timeline })}<p class="meta report-legend"><span class="report-legend__source"></span>Source event <span class="report-legend__system"></span>Grid record</p>`);
@@ -137,13 +145,6 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const shownRelated = report.mesh ? 8 : 6;
     const relatedCard = related.length ? block(report.mesh ? "Related nodes" : "Related", html`<ul class="report-related">${related.slice(0, shownRelated).map(relatedRow)}</ul>
       ${related.length > shownRelated ? html`<details class="report-older"><summary>Show ${related.length - shownRelated} more</summary><ul class="report-related">${related.slice(shownRelated).map(relatedRow)}</ul></details>` : nothing}`) : nothing;
-    // Neighbours describe the mesh now, so they are not drawn on an old revision of the node.
-    const meshKey = !s.revision ? report.mesh?.publicKey?.toLowerCase() : undefined;
-    const links = meshKey && s.links.key === meshKey ? s.links : undefined;
-    const around = meshKey && links?.result ? neighbours(meshKey, links.result, pointOf(report)) : [];
-    const neighbourNote = !meshKey || !links ? nothing
-      : links.failed ? html`<p class="meta report-map-note">This node's links could not be loaded, so its neighbors are not drawn.</p>`
-      : links.result ? html`<p class="meta report-map-note">${neighbourSummary(around, links.result.window, !!pointOf(report))}${around.some(n => n.coordinates) && pointOf(report) ? " A wider line carried more packets." : ""}</p>` : nothing;
     const total = versionTotal(report, ordered.length);
     const versionsLink = html`<a href="#report-versions" @click=${(event: MouseEvent) => { event.preventDefault(); host.querySelector("#report-versions")?.scrollIntoView({ block: "start" }); }}>${total === 1 ? "1 version" : `${total} versions`}</a>`;
     // Known only when revision 1 is loaded: the oldest loaded revision of a longer history is not the first save.
@@ -173,7 +174,6 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
       ${hasMain ? html`<div class="columns columns--wide-narrow report-columns">
         <div class="report-main">
           ${report.geometry?.object ? html`<sierra-geo-map .props=${mapProps(report, profile?.place, around)}></sierra-geo-map>` : nothing}
-          ${neighbourNote}
           ${summaryCard}
           ${details}
         </div>
