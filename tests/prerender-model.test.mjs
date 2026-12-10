@@ -290,3 +290,11 @@ test("a build does not publish a record far shorter than the one already publish
   assert.match(plausible({ published: 226, listed: 3 }), /only 3 of the 226 reports with a published page are in the lists read/);
   assert.equal(plausible({ published: 10, listed: 0 }), undefined, "too few to tell a fault from a quiet season");
 });
+
+test("Packets heard prerenders what it lists and nothing that depends on when it is read", () => {
+  const [about] = staticSections("packets", empty());
+  assert.equal(about.entries.length, 0);
+  const text = `${about.title} ${about.lead} ${about.note}`;
+  assert.match(text, /text is not stored and its sender is not known; packets addressed to one node are not listed/);
+  assert.ok(!/\b(now|today|currently|ago|\d{4})\b/i.test(text), text);
+});

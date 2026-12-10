@@ -423,6 +423,21 @@ function meshSections(snap: Snapshot): StaticSection[] {
   }];
 }
 
+/**
+ * Packets heard has no record worth prerendering: it lists about a week of
+ * radio traffic, a few packets a minute, and every one is gone seven days
+ * later. So the page says what it holds and how to read it, and nothing it
+ * says depends on when it is read.
+ */
+function packetSections(): StaticSection[] {
+  return [{
+    id: "packets-about", title: "What this page lists",
+    lead: "Broadcast packets (node announcements and channel messages) as S.I.E.R.R.A's gateway radios recorded them, kept about seven days: when each was first heard, what kind it was, how many repeaters it came through and by which chain of them, and which gateway radios did and did not hear it. A packet's text is not stored and its sender is not known; packets addressed to one node are not listed.",
+    entries: [],
+    note: "A repeater on a path is given as the short prefix of its key that the packet carries, which several nodes can share. The list and each packet are live data, in the JSON named above.",
+  }];
+}
+
 function eventsSections(snap: Snapshot): StaticSection[] {
   const at = (r: Report) => timed(r, snap.histories[r.id]);
   const ended = snap.notable.items.filter(hasEnded).sort((a, b) => (at(b) ?? 0) - (at(a) ?? 0));
@@ -468,6 +483,7 @@ export function staticSections(view: ViewId, snap: Snapshot, paths: Partial<Reco
     case "POWER": return powerSections(snap);
     case "BURN_STATUS": return burnSections(snap);
     case "mesh": return meshSections(snap);
+    case "packets": return packetSections();
     case "sources": return sourceSections(snap);
     case "scanners": return scannerSections(snap);
     case "cameras": return cameraSections(snap);

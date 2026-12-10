@@ -26,6 +26,10 @@ export type State = {
   weatherCompare?: string;
   archiveSource?: string;
   archiveSearch?: string;
+  /** Packets heard: the open packet's id (16 hex), when it was first heard, and the kind the list is filtered to. */
+  packet?: string;
+  packetAt?: string;
+  packetKind?: "" | "ADVERT" | "CHANNEL_TEXT" | "CHANNEL_DATA" | "RADIO_CHECK";
   /** Testing only: "live" shows the most recent wildfire, evacuation or shutoff as if active. */
   preview?: string;
 };
@@ -88,6 +92,9 @@ export function parseState(url: URL, now = Date.now()): State {
     from < to &&
     to - from <= 366 * 86400000;
   const key = (s: string) => (/^[a-f0-9]{64}$/i.test(s) ? s.toLowerCase() : "");
+  // A packet is named by its hash; `at` says which hearing of it, and is worth nothing without one.
+  const packet = topic === "packets" && /^[a-f0-9]{16}$/i.test(get("packet")) ? get("packet").toLowerCase() : "";
+  const packetAt = packet && /^\d{4}-\d\d-\d\dT[\d:.]{8,18}Z$/.test(get("at")) && Number.isFinite(Date.parse(get("at"))) ? get("at") : "";
   return {
     topic,
     autoSelect: get("selection") !== "none",
@@ -98,6 +105,9 @@ export function parseState(url: URL, now = Date.now()): State {
     query: Object.keys(legacy).length ? "" : get("q").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 200),
     searchKind: topic === "search" && ["EVENT", "MESH_NODE", "REVISIONS"].includes(get("kind")) ? get("kind") as "EVENT" | "MESH_NODE" | "REVISIONS" : "",
     revision: /^\d{1,12}$/.test(get("revision")) ? get("revision") : "",
+    packet,
+    packetAt,
+    packetKind: topic === "packets" && ["ADVERT", "CHANNEL_TEXT", "CHANNEL_DATA", "RADIO_CHECK"].includes(get("kind")) ? get("kind") as "ADVERT" | "CHANNEL_TEXT" | "CHANNEL_DATA" | "RADIO_CHECK" : "",
     archiveSource: /^[a-zA-Z0-9:_-]{1,80}$/.test(get("archiveSource"))
       ? get("archiveSource")
       : "",
@@ -145,7 +155,7 @@ export function changeView(
     revision: "",
     browserPages: 1,
     autoSelect: true,
-    ...(topic !== state.topic ? { query: "", searchKind: "" as const, preview: "", archiveSource: "", archiveSearch: "", eventStatus: "current", severity: "", layer: "ALL" } : {}),
+    ...(topic !== state.topic ? { packet: "", packetAt: "", packetKind: "" as const, query: "", searchKind: "" as const, preview: "", archiveSource: "", archiveSearch: "", eventStatus: "current", severity: "", layer: "ALL" } : {}),
     ...(!state.timeExplicit ? defaults(topic, now) : {}),
   };
 }
@@ -168,6 +178,10 @@ export function stateUrl(state: State): string {
   if (state.query && state.topic === "search") q.set("q", state.query);
   if (state.searchKind && state.query && state.topic === "search") q.set("kind", state.searchKind);
   if (state.timeExplicit) q.set("time", "fixed");
+  if (state.topic === "packets") {
+    if (state.packetKind) q.set("kind", state.packetKind);
+    if (state.packet) { q.set("packet", state.packet); if (state.packetAt) q.set("at", state.packetAt); }
+  }
   for (const k of [
     "node",
     "compare",

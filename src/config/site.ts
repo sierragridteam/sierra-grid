@@ -102,6 +102,16 @@ export const pageMeta: Record<ViewId, PageMeta> = {
     index: true,
     dataset: "MeshCore mesh network nodes, links and telemetry, Calaveras and Tuolumne foothills",
   },
+  packets: {
+    title: "Packets heard on the SIERRA mesh: how far each broadcast travelled",
+    description: "Broadcast packets recorded by S.I.E.R.R.A's gateway radios over about the last week: when each was heard, what kind it was, how many repeaters it came through and by which chain of them. No message text and no sender: the Grid holds neither.",
+    data: [
+      { label: "Broadcast packets the gateway radios recorded, newest first", path: "/api/v1/mesh/packets" },
+      { label: "Which gateway radios are reporting, and what they heard per hour", path: "/api/v1/mesh/delivery" },
+    ],
+    // A week of radio traffic, gone after seven days: nothing here is worth a search engine's copy.
+    index: false,
+  },
   changes: {
     title: "Recent history",
     description: "Past reports are on Events, with every saved revision of each.",

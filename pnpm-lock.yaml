@@ -182,8 +182,8 @@ importers:
         specifier: ^0.9.13
         version: 0.9.13(@types/node@26.6.6)(astro@7.4.7(@types/node@26.6.6)(yaml@2.9.1))(chart.js@4.6.1)(maplibre-gl@6.17.0)
       '@sierragridteam/sdk':
-        specifier: ^0.13.0
-        version: 0.13.0
+        specifier: ^0.14.0
+        version: 0.14.0
       astro:
         specifier: ^7.4.7
         version: 7.4.7(@types/node@26.6.6)(yaml@2.9.1)
@@ -963,8 +963,8 @@ packages:
       maplibre-gl:
         optional: true
 
-  '@sierragridteam/sdk@0.13.0':
-    resolution: {integrity: sha512-you9rHYHWxzh9LL13/ZYXnbjdGqK7uAgiUS3qNYZcNaN/2QN/1XekuOYphl4/6Hy1i11QMYb3NUo+rXr6Yl/5Q==}
+  '@sierragridteam/sdk@0.14.0':
+    resolution: {integrity: sha512-ci9oC0ZbRzAJLcln00g3cgMWL35/GlffDlZsphRu07zUKxAwxz0XGSN+wnCVjp9MYi+BUrJw3kvBjok8ya8tHA==}
     engines: {node: '>=22'}
 
   '@tybys/wasm-util@0.10.4':
@@ -2725,7 +2725,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  '@sierragridteam/sdk@0.13.0':
+  '@sierragridteam/sdk@0.14.0':
     dependencies:
       zod: 4.6.7
 

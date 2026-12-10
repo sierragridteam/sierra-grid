@@ -11,7 +11,8 @@ export function getStaticPaths() {
   return views
     .filter((v) => v.path !== "/")
     .map((view) => ({
-      params: { view: view.path.replaceAll("/", "") },
+      // A page under another ("/mesh/packets/") keeps its whole path: the route takes every segment.
+      params: { view: view.path.replace(/^\/|\/$/g, "") },
       props: { view },
     }));
 }
