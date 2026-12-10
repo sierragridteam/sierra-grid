@@ -103,7 +103,7 @@ export const pageMeta: Record<ViewId, PageMeta> = {
     dataset: "MeshCore mesh network nodes, links and telemetry, Calaveras and Tuolumne foothills",
   },
   packets: {
-    title: "Packets heard on the SIERRA mesh: how far each broadcast travelled",
+    title: "Packets heard on the SIERRA mesh: the path each broadcast took to the gateways",
     description: "Broadcast packets recorded by S.I.E.R.R.A's gateway radios over about the last week: when each was heard, what kind it was, how many repeaters it came through and by which chain of them. No message text and no sender: the Grid holds neither.",
     data: [
       { label: "Broadcast packets the gateway radios recorded, newest first", path: "/api/v1/mesh/packets" },

@@ -23,14 +23,16 @@ export const isPacketKind = (value: unknown): value is PacketKind => PACKET_KIND
 /** A packet's id as the API takes it: 16 hex characters. */
 export const isPacketHash = (value: string) => /^[0-9a-f]{16}$/.test(value);
 
-type KindWords = { label: string; plural: string; gloss: string };
+/** `plural` is for a sentence ("no channel messages"), `filter` for the kind's entry in the filter. Written out: "Channel datas" is not a word. */
+type KindWords = { label: string; plural: string; filter: string; gloss: string };
+const SINGULAR: Record<string, string> = { "node announcements": "node announcement", "channel messages": "channel message", "channel data packets": "channel data packet", "radio checks": "radio check", packets: "packet" };
 const KIND_WORDS: Record<PacketKind, KindWords> = {
-  ADVERT: { label: "Node announcement", plural: "node announcements", gloss: "A node telling the mesh its name, role and position. Nodes send these on a schedule, with nobody typing." },
-  CHANNEL_TEXT: { label: "Channel message", plural: "channel messages", gloss: "A message someone sent to a shared channel. Its text is encrypted to the channel and is not stored." },
-  CHANNEL_DATA: { label: "Channel data", plural: "channel data packets", gloss: "Data sent to a shared channel that is not text. Its content is not stored." },
-  RADIO_CHECK: { label: "Radio check", plural: "radio checks", gloss: "A short test message SIERRA has one of its gateway radios send, to see which of the others receive it. The one kind whose sending radio is known." },
+  ADVERT: { label: "Node announcement", plural: "node announcements", filter: "Node announcements", gloss: "A node telling the mesh its name, role and position. Nodes send these on a schedule, with nobody typing." },
+  CHANNEL_TEXT: { label: "Channel message", plural: "channel messages", filter: "Channel messages", gloss: "A message someone sent to a shared channel. Its text is encrypted to the channel and is not stored." },
+  CHANNEL_DATA: { label: "Channel data", plural: "channel data packets", filter: "Channel data", gloss: "Data sent to a shared channel that is not text. Its content is not stored." },
+  RADIO_CHECK: { label: "Radio check", plural: "radio checks", filter: "Radio checks", gloss: "A short test message SIERRA has one of its gateway radios send, to see which of the others receive it. The one kind whose sending radio is known." },
 };
-const OTHER_KIND: KindWords = { label: "Broadcast packet", plural: "packets", gloss: "A broadcast of a kind this page does not name." };
+const OTHER_KIND: KindWords = { label: "Broadcast packet", plural: "packets", filter: "Other broadcasts", gloss: "A broadcast of a kind this page does not name." };
 export const kindWords = (kind: string): KindWords => (isPacketKind(kind) ? KIND_WORDS[kind] : OTHER_KIND);
 
 // ---- The API's shapes, as far as this module reads them --------------------
@@ -73,6 +75,18 @@ export function hopsText(hops: number | null): string {
   return hops === 0 ? "Direct" : plural(hops, "hop");
 }
 
+/**
+ * The list's figure. The list knows only the most hops any recorded copy of a
+ * packet took (`maxHops`), which can be more than the first copy's that the
+ * open packet leads with. So a row says "up to", and never a plain count the
+ * open packet could contradict.
+ */
+export function mostHopsText(maxHops: number | null): { short: string; full: string } {
+  if (maxHops === null || maxHops === undefined) return { short: "Not repeated", full: "not repeated" };
+  if (maxHops === 0) return { short: "Direct", full: "heard directly" };
+  return { short: `up to ${maxHops}`, full: `up to ${plural(maxHops, "hop")}` };
+}
+
 // ---- Which radios are reporting -------------------------------------------
 
 /** After this long without a stored record, the list may be missing its newest packets. */
@@ -81,12 +95,14 @@ export type Read<T> = { state: "loading" } | { state: "failed" } | { state: "rea
 export type Reporting = {
   /** `current`: records are arriving. `behind`: none for a while. `silent`: none in the days the record covers. `unknown`: not read. */
   state: "loading" | "unknown" | "current" | "behind" | "silent";
-  /** Radios with the newest whole hour on record. */
+  /** Radios with the newest whole hour on record. Empty unless records are arriving: a count from before the record fell behind is not a fact about now. */
   radios: { id: string; name: string }[];
   /** Listed radios that reported before and have no recent hour. */
   quiet: { id: string; name: string; lastHour: number }[];
   /** The headline figure and the line under it. */
   value: string; sub: string;
+  /** The same in one line, where there is no room for tiles. */
+  line: string;
   /** Said above the list when its newest end cannot be trusted. Empty otherwise. */
   warning: string;
 };
@@ -98,8 +114,8 @@ export type Reporting = {
  * count of radios, which is never lowered to this one.
  */
 export function reporting(read: Read<Delivery>, now: number): Reporting {
-  if (read.state === "loading") return { state: "loading", radios: [], quiet: [], value: "…", sub: "Reading which radios are reporting", warning: "" };
-  if (read.state === "failed") return { state: "unknown", radios: [], quiet: [], value: "Not known", sub: "Which radios are reporting could not be read", warning: "" };
+  if (read.state === "loading") return { state: "loading", radios: [], quiet: [], value: "…", sub: "Reading which radios are reporting", line: "Reading which gateway radios are reporting…", warning: "" };
+  if (read.state === "failed") return { state: "unknown", radios: [], quiet: [], value: "Not known", sub: "Which radios are reporting could not be read", line: "Which gateway radios are reporting could not be read.", warning: "" };
   const { stream, receivers } = read.value;
   const through = ms(stream.rolledUpThrough), last = ms(stream.lastReceivedAt);
   const heard = receivers.map((r) => ({ id: r.id, name: r.name, lastHour: ms(r.lastHeardHour) }));
@@ -108,32 +124,33 @@ export function reporting(read: Read<Delivery>, now: number): Reporting {
   const names = list(radios.map(named));
   const quietText = quiet.length ? `${plural(quiet.length, "other radio")} last reported ${list(quiet.map((r) => dayAndMinute(r.lastHour)))}` : "";
   if (!Number.isFinite(last))
-    return { state: "silent", radios: [], quiet, value: "None", sub: "No gateway radio has sent a record in the days the record covers",
+    return { state: "silent", radios: [], quiet, value: "None", sub: "No gateway radio has sent a record in the days the record covers", line: "No gateway radio is reporting.",
       warning: "No gateway radio is sending what it hears, or reporting is switched off. A packet missing from this list was not recorded; that does not mean it was not sent." };
   if (now - last > STREAM_STALE_MS)
-    return { state: "behind", radios, quiet, value: radios.length ? String(radios.length) : "None lately",
-      sub: `Last record received ${dayAndMinute(last)}`,
+    return { state: "behind", radios: [], quiet, value: "Not known",
+      sub: `No record has arrived since ${dayAndMinute(last)}, so which radios are reporting is not known`, line: "Which gateway radios are reporting is not known.",
       warning: `No gateway radio has sent a record since ${dayAndMinute(last)}. Packets sent after that are not in this list; that does not mean the mesh was quiet.` };
   return { state: "current", radios, quiet, value: String(radios.length || "—"),
-    sub: [radios.length ? names : "A record arrived, but no radio has a whole hour on record yet", quietText].filter(Boolean).join(" · "), warning: "" };
+    sub: [radios.length ? names : "A record arrived, but no radio has a whole hour on record yet", quietText].filter(Boolean).join(" · "),
+    line: radios.length ? `${plural(radios.length, "gateway radio")} reporting: ${names}.` : "A record arrived, but no radio has a whole hour on record yet.", warning: "" };
 }
 
 // ---- The list --------------------------------------------------------------
 
 /** One packet in the list is its hash and when it was first heard: a hash heard again later is another packet. */
 export const packetKey = (p: { hash: string; firstHeardAt: string }) => `${p.hash}@${p.firstHeardAt}`;
-export type PacketRow = { key: string; hash: string; at: string; time: string; day: string; kind: string; hops: string; heard: string };
+export type PacketRow = { key: string; hash: string; at: string; time: string; day: string; kind: string; hops: string; hopsFull: string; heard: string };
 /**
- * A row: time, kind, the most hops any recorded copy took, and how many
- * radios recorded it. `of` is how many radios are reporting now; it is given
- * only for a packet recent enough for that number to be about it, and it is
- * never smaller than the radios that did record the packet.
+ * A row: time, kind, the most hops any recorded copy took ("up to 9"), and
+ * how many radios recorded it. `of` is how many radios are reporting now; it
+ * is given only for a packet recent enough for that number to be about it,
+ * and it is never smaller than the radios that did record the packet.
  */
 export function packetRow(p: Packet, of?: number): PacketRow {
-  const time = packetClock(p.firstHeardAt), words = kindWords(p.kind), hops = hopsText(p.maxHops);
+  const time = packetClock(p.firstHeardAt), words = kindWords(p.kind), hops = mostHopsText(p.maxHops);
   const total = of === undefined ? undefined : Math.max(of, p.receivers);
   const heard = total !== undefined && total > 1 ? `${p.receivers} of ${total} radios` : plural(p.receivers, "radio");
-  return { key: packetKey(p), hash: p.hash, at: p.firstHeardAt, time, day: packetDay(p.firstHeardAt), kind: words.label, hops, heard };
+  return { key: packetKey(p), hash: p.hash, at: p.firstHeardAt, time, day: packetDay(p.firstHeardAt), kind: words.label, hops: hops.short, hopsFull: hops.full, heard };
 }
 /** The "heard by" column earns its place only when radios can differ: several reporting, or a packet several recorded. */
 export const showHeardBy = (packets: Packet[], reportingNow: number) => reportingNow > 1 || packets.some((p) => p.receivers > 1);
@@ -145,7 +162,7 @@ export const showHeardBy = (packets: Packet[], reportingNow: number) => reportin
 export const outOf = (p: Packet, reportingNow: number, recentFrom: number): number | undefined =>
   reportingNow > 1 && ms(p.firstHeardAt) >= recentFrom ? reportingNow : undefined;
 
-/** The middle and the range of the hops the listed packets took; nothing when none was flooded. */
+/** The middle and the range of the longest path each listed packet was recorded taking (`maxHops`); nothing when none was flooded. */
 export function hopSpread(packets: Packet[]): { median: number; min: number; max: number; count: number } | undefined {
   const hops = packets.map((p) => p.maxHops).filter((h): h is number => typeof h === "number").sort((a, b) => a - b);
   if (!hops.length) return undefined;
@@ -153,32 +170,71 @@ export function hopSpread(packets: Packet[]): { median: number; min: number; max
   return { median: hops.length % 2 ? hops[mid] : Math.round((hops[mid - 1] + hops[mid]) / 2), min: hops[0], max: hops.at(-1)!, count: hops.length };
 }
 
-export type ListState = { loading: boolean; failed: boolean; packets: Packet[]; more: boolean; kind: PacketKind | ""; keptSince: string | null; stream: Reporting["state"] };
-/** The line above the list: how many are shown and whether older ones remain. */
+export type ListState = {
+  loading: boolean; failed: boolean; packets: Packet[];
+  /** The service has older packets in the window that were not read. */
+  more: boolean;
+  kind: PacketKind | "";
+  /**
+   * Where the window that was read starts, as the service answered it (`from`):
+   * the page asks for more than the record keeps, and the service moves the
+   * start up to where the record begins. Every "all" and "none" below is about
+   * this window and no other; without it nothing is said to be complete.
+   */
+  from: string | null;
+  stream: Reporting["state"];
+};
+const whatOf = (s: ListState) => (s.kind ? kindWords(s.kind).plural : "packets");
+const sinceOf = (s: ListState) => (Number.isFinite(ms(s.from)) ? `since ${dayAndMinute(ms(s.from))}` : "");
+/** The line above the list: how many are shown, and whether that is all of the window read. */
 export function listCount(s: ListState): string {
   if (s.failed && !s.packets.length) return "The packet record could not be read.";
   if (s.loading && !s.packets.length) return "Reading the packet record…";
-  const what = s.kind ? kindWords(s.kind).plural : "packets";
-  if (!s.packets.length) return s.more ? `No ${what} in the part of the record read so far.` : `No ${what} listed.`;
-  const n = s.packets.length.toLocaleString("en-US");
-  const kept = ms(s.keptSince);
-  const back = Number.isFinite(kept) ? `the record goes back to ${dayAndMinute(kept)}` : "the record goes back about 7 days";
-  const one = s.packets.length === 1, single = what.replace(/s$/, "");
-  return s.more ? `The ${one ? `newest ${single}` : `${n} newest ${what}`}; ${back}` : `${n} ${one ? single : what}: all on record (${back})`;
+  const what = whatOf(s), since = sinceOf(s);
+  if (!s.packets.length) return s.more ? `No ${what} in the part of the record read so far; older packets have not been read.` : `No ${what} listed.`;
+  const n = s.packets.length.toLocaleString("en-US"), one = s.packets.length === 1, single = SINGULAR[what] ?? what;
+  if (s.more) return `The ${one ? `newest ${single}` : `${n} newest ${what}`}${since ? `; the record goes back to ${dayAndMinute(ms(s.from))}` : ""}`;
+  return since ? `${n} ${one ? single : what}: every one recorded ${since}` : `${n} ${one ? single : what}`;
+}
+/** Under the last row once nothing older remains in the window read. Empty when that is not known. */
+export function listEnd(s: ListState): string {
+  if (s.more || !s.packets.length) return "";
+  const since = sinceOf(s);
+  return since ? `That is every ${SINGULAR[whatOf(s)] ?? "packet"} recorded ${since}. Older ones have been removed from the record.` : "";
 }
 /**
- * What an empty list means. Never "the mesh was quiet" unless records were
- * arriving: an empty list under a record that is behind or unread says nothing.
+ * What an empty list means. "None" is said only of a window that was read to
+ * its end while records were arriving. While older packets are unread it is
+ * "none so far"; while the record's state is being read, behind or unknown,
+ * an empty list says nothing.
  */
 export function listEmpty(s: ListState): { title: string; text: string } {
-  const what = s.kind ? kindWords(s.kind).plural : "packets";
-  const since = Number.isFinite(ms(s.keptSince)) ? ` since ${dayAndMinute(ms(s.keptSince))}` : " in the last 24 hours";
+  const what = whatOf(s), since = sinceOf(s);
+  if (s.more)
+    return { title: `No ${what} found so far`, text: "Only the newest part of the record has been read, and it holds none. Older packets have not been looked at, so this is not “none on record”." };
+  if (s.stream === "loading") return { title: `No ${what} listed`, text: "Checking whether the gateway radios' record is current…" };
+  if (s.stream === "unknown")
+    return { title: `No ${what} listed`, text: "Whether the gateway radios' record is current could not be checked, so an empty list here does not mean nothing was sent." };
   if (s.stream !== "current")
-    return { title: `No ${what} listed`, text: "The record is not current or could not be checked, so an empty list here does not mean nothing was sent." };
+    return { title: `No ${what} listed`, text: "The gateway radios' record is not current, so an empty list here does not mean nothing was sent." };
+  if (!since) return { title: `No ${what} listed`, text: "The service did not say what period it read, so nothing is concluded from an empty list." };
   if (s.kind === "RADIO_CHECK")
-    return { title: "No radio checks on record", text: `None was recorded${since}. A radio check is a short test message a SIERRA gateway radio sends; there are none to list until SIERRA turns them on.` };
-  return { title: `No ${what} on record`, text: `The gateway radios recorded none${since}. That is what they heard, not everything that was sent.` };
+    return { title: "No radio checks on record", text: `None was recorded ${since}. A radio check is a short test message a SIERRA gateway radio sends; there are none to list until SIERRA turns them on.` };
+  return { title: `No ${what} on record`, text: `The gateway radios recorded none ${since}. That is what they heard, not everything that was sent.` };
 }
+/** The tile and the one-line summary of the longest paths in the list. */
+export function hopSummary(packets: Packet[], s: Pick<ListState, "loading" | "failed">): { value: string; sub: string; line: string } {
+  const spread = hopSpread(packets);
+  if (spread) {
+    const range = spread.min === spread.max ? `${spread.min}` : `${spread.min} to ${spread.max}`;
+    return { value: `${plural(spread.median, "hop")} typical`, sub: `The most hops any copy of a packet took, over the ${spread.count.toLocaleString("en-US")} listed: ${range}. A hop is one repeater passing a packet on`,
+      line: `Longest recorded path: typically ${plural(spread.median, "hop")} (${range} in the ${spread.count.toLocaleString("en-US")} listed).` };
+  }
+  if (s.failed && !packets.length) return { value: "—", sub: "Not known: the packet record could not be read", line: "" };
+  if (s.loading) return { value: "…", sub: "Reading the packet record", line: "" };
+  return { value: "—", sub: "No repeated packet in the list", line: "" };
+}
+
 // ---- One packet ------------------------------------------------------------
 
 export type Step =
@@ -188,7 +244,8 @@ export type Step =
 /** What a repeater on a path can be called: the API's name for it, or its prefix and how many nodes share it. */
 export function hopWords(hop: Hop): { label: string; note: string; named: boolean; text: string } {
   const prefix = hop.prefix || "??";
-  if (hop.node && hop.candidates <= 1) return { label: hop.node.name, note: `prefix ${prefix}`, named: true, text: `${hop.node.name} (by its prefix ${prefix})` };
+  // A name is the service's inference: the one repeater on record that carries the prefix. Said as that, not as fact.
+  if (hop.node && hop.candidates <= 1) return { label: hop.node.name, note: `only node with ${prefix}`, named: true, text: `${hop.node.name} (the only node on record with prefix ${prefix})` };
   if (hop.candidates > 1) return { label: prefix, note: `1 of ${hop.candidates}`, named: false, text: `one of ${hop.candidates} nodes with prefix ${prefix}` };
   if (hop.candidates === 1) return { label: prefix, note: "1 known", named: false, text: `a repeater with prefix ${prefix} (one known node carries it, but a prefix this short does not name it)` };
   return { label: prefix, note: "not known", named: false, text: `a repeater with prefix ${prefix} that matches no node on record` };
@@ -225,13 +282,13 @@ export function copyView(copy: Copy, packet: Packet): CopyView {
 }
 
 export type PacketAnswer = {
-  /** The headline: how far it is known to have gone. */
+  /** The headline: how it reached the radios that heard it. */
   title: string;
   /** What that does and does not mean. */
   lines: string[];
 };
 /**
- * How far the packet went, as far as the record can say. With one radio
+ * How the packet reached SIERRA's radios, as far as the record can say. With one radio
  * listening that is the way to that radio and nothing about coverage; with
  * several, who heard it and who was listening and did not.
  */
@@ -248,7 +305,10 @@ export function packetAnswer(d: PacketDetail): PacketAnswer {
       : c.hops === 0 ? `${radio} heard it directly, with no repeater between`
       : `It reached ${radio} after ${plural(c.hops, "hop")}`;
   } else {
-    title = `${copies.length} radios heard it` + (!counted.length ? "" : least === most ? `, each after ${plural(most, "hop")}` : `, after ${least} to ${plural(most, "hop")}`);
+    // "Each after" only when every copy has a count; a copy that was not repeated has none.
+    const all = counted.length === copies.length;
+    title = `${copies.length} radios heard it` + (!all ? "" : least === most ? `, each after ${plural(most, "hop")}` : `, after ${least} to ${plural(most, "hop")}`);
+    if (!all && counted.length) lines.push(`${plural(counted.length, "copy", "copies")} came through ${least === most ? plural(most, "hop") : `${least} to ${plural(most, "hop")}`}; ${plural(copies.length - counted.length, "copy", "copies")} had not been repeated.`);
   }
   const listening = copies.length + notHeard.length;
   if (notHeard.length) lines.push(`${plural(notHeard.length, "radio")} ${notHeard.length === 1 ? "was" : "were"} listening and did not hear it: ${list(notHeard.map(named))}.`);
@@ -262,8 +322,16 @@ export function packetAnswer(d: PacketDetail): PacketAnswer {
   return { title, lines };
 }
 
-/** The title of an open packet: its kind and when it was first heard. */
-export const packetTitle = (p: Packet) => `${kindWords(p.kind).label}, first heard ${packetClock(p.firstHeardAt)} PT`;
+/**
+ * What "1 of N" under a box means, with a box of this packet as the example.
+ * Empty when no box of the packet reads that way: the words would explain
+ * something the reader is not looking at.
+ */
+export function prefixKey(d: PacketDetail): string {
+  const shared = d.copies.flatMap((c) => c.path).find((hop) => hopWords(hop).note.startsWith("1 of "));
+  if (!shared) return "";
+  return `Each numbered box is a repeater, shown as the first characters of its key that the packet carries. “1 of ${shared.candidates}” under ${shared.prefix} means ${shared.candidates} nodes on record share those characters: the repeater is one of them, and which one cannot be told.`;
+}
 
 export type LastHop = { radio: string; from: { text: string; copies: number }[] };
 /**
@@ -319,7 +387,4 @@ export function packetFailure(error: unknown): { title: string; text: string; mi
 }
 
 /** Said once on the page: what a row is, and what is deliberately absent. */
-export const ABOUT = {
-  what: "Each row is one broadcast as a SIERRA gateway radio received it: when, what kind, and the chain of repeaters it came through.",
-  not: "Not its text and not who sent it: Grid holds neither, and never guesses a sender. Messages addressed to one node (direct messages and their replies) are not listed at all.",
-} as const;
+export const ABOUT = "Broadcasts SIERRA's gateway radios received: when, what kind, and the repeaters each came through. Not the text and not the sender: Grid holds neither and never guesses one. Messages addressed to one node (direct messages and their replies) are not listed at all.";

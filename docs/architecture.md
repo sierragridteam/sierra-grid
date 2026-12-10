@@ -120,12 +120,24 @@ What the page may say is narrow, and the model holds it:
 - With one radio listening, the answer is the way to that radio and says
   nothing of coverage. `maxHops` above the copies' hops is a later repeat.
 - Which radios are reporting comes from `/api/v1/mesh/delivery`. When no
-  record has arrived for 20 minutes the page says since when, and an empty
+  record has arrived for 20 minutes the page says since when and gives no
+  count of radios (nor "N of M" in a row), and an empty
   list under a record that is behind, unread or failed is not "none". A row's
   "2 of 3 radios" uses the radios reporting now only for packets inside the
   delivery window, and never fewer than recorded the packet.
+- The list asks for the whole kept record (`from` eight days back, which the
+  service moves up to where the record starts and names in its answer), not
+  the service's default of 24 hours. "Every one recorded since …" and "none
+  on record" are said of that answered start, and only once no older page
+  remains unread. A request can come back empty with more behind it
+  (`scanLimited`): five are followed for one step, then the page says "none
+  found so far" and waits for a click ("Keep looking further back").
+- A row's hops are `maxHops`, the most any recorded copy took, so the row
+  says "up to N"; the open packet leads with each radio's first copy. The
+  list has no first-copy figure to show instead.
 - The list does not refresh by itself (a few packets arrive a minute and the
-  rows would move); "Check for newer" reads the head again.
+  rows would move); "Check for newer" reads the head again, and a list it
+  replaces drops any older page still in flight.
 
 It is not prerendered beyond a description: the record is a week of radio
 traffic that is gone seven days later, so the page is `noindex`, out of the

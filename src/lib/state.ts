@@ -86,7 +86,9 @@ export function parseState(url: URL, now = Date.now()): State {
     mode = get("mode");
   const from = Date.parse(get("from")),
     to = Date.parse(get("to"));
+  // Packets heard has no period of its own: it lists the record as far back as it is kept.
   const interval =
+    topic !== "packets" &&
     Number.isFinite(from) &&
     Number.isFinite(to) &&
     from < to &&

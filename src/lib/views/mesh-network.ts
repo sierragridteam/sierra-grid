@@ -172,7 +172,7 @@ export async function mountNetwork(ctx: Context) {
     const monitored = regional.filter((n) => n.admin);
     return html`
       ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Mesh network",
-        actions: moreLink(packetsUrl, "Follow a packet through the mesh"),
+        actions: moreLink(packetsUrl, "Follow a packet to the gateways"),
         lead: html`<span class="mesh-live">${Number.isFinite(lastRelay) ? html`<span class="live-dot" aria-hidden="true"></span><strong>Live</strong> · last relay ${ageText(s.now - lastRelay)} ago · ${live.length} of ${regional.length} nodes active in the last hour` : html`Waiting for mesh activity…`}</span>` })}
       ${s.error ? html`<p class="callout">${s.error}</p>` : nothing}
       <div class="stats stats--compact mesh-kpis">

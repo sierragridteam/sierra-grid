@@ -1,6 +1,11 @@
 /* Packets heard: a dense list of packets beside the open one, whose path is a chain of boxes.
    The list-and-detail frame is the report browser's (event-browser.css). */
-.packets-about { margin: 0 0 var(--space-4); max-width: 90ch; color: var(--ink-secondary); font-size: var(--fs-ui); }
+/* The two figures are tiles where there is room and one line on a phone, so the list starts on the first screen. */
+.packets-summary { display: none; margin: 0 0 var(--space-3); }
+@media (max-width: 720px) {
+  .packets-stats { display: none; }
+  .packets-summary { display: block; }
+}
 .packets-warning { margin-bottom: var(--space-4); }
 .packets-stats { margin-bottom: var(--space-5); }
 .packets-filter { max-width: 16rem; }
@@ -11,7 +16,7 @@
    keeps to what chooses a packet: when, what, how far. How many radios heard it takes a second
    line under the kind when radios can differ; the id shows only where there is room for it. */
 .packet-list { container-type: inline-size; }
-.packet-list__head, .packet-row { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr) 4.5rem; column-gap: var(--space-3); align-items: center; padding-inline: var(--space-3); }
+.packet-list__head, .packet-row { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) 5.5rem; column-gap: var(--space-3); align-items: center; padding-inline: var(--space-3); }
 .packet-list__head { padding-block: var(--space-2); border-bottom: var(--border); color: var(--ink-secondary); font-size: var(--fs-label-lg); letter-spacing: 0.06em; text-transform: uppercase; }
 .packet-rows { margin: 0; padding: 0; list-style: none; }
 .packet-day .browser-day { margin: 0; padding-inline: var(--space-3); }
@@ -64,8 +69,11 @@
 .packet-step { position: relative; display: grid; align-content: center; justify-items: center; gap: 1px; min-width: 3.75rem; min-height: 3.25rem; padding: var(--space-3) var(--space-2) var(--space-1); border: var(--border); border-radius: var(--radius); background: var(--surface-card); text-align: center; }
 .packet-step + .packet-step::before { content: ""; position: absolute; top: 50%; right: 100%; width: var(--space-3); border-top: var(--border-w) solid var(--line-control); }
 .packet-step + .packet-step::after { content: ""; position: absolute; top: 50%; right: calc(100% + 1px); width: 5px; height: 5px; border-top: var(--border-w) solid var(--line-control); border-right: var(--border-w) solid var(--line-control); transform: translateY(-50%) rotate(45deg); transform-origin: center; margin-top: 0; }
+.packet-step { max-width: 100%; }
+/* A node's name is whatever its owner typed: one long unbroken word must wrap inside its box, its heading and its line. */
+.packet-step__label, .packet-copy__name a, .packet-radios a, .packet-lasthops, .packet-hops__table td, .packet-detail .record-header__title, .packet-answer { overflow-wrap: anywhere; min-width: 0; }
 .packet-step__label { font-family: var(--font-mono); font-size: var(--fs-ui); font-weight: var(--fw-medium); color: var(--ink-strong); line-height: 1.2; }
-.packet-step__note { font-size: var(--fs-label); color: var(--ink-secondary); line-height: 1.2; white-space: nowrap; }
+.packet-step__note { font-size: var(--fs-label); color: var(--ink-secondary); line-height: 1.2; }
 .packet-step__n { position: absolute; top: 2px; left: 3px; font-size: var(--fs-label); line-height: 1; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 /* Not known: an outline with nothing in it. Known ends (a named repeater, the radio that heard it): a ground. */
 .packet-step--sender { border-style: dashed; background: transparent; }
@@ -81,3 +89,12 @@
 .packet-radios__unknown a { font-weight: var(--fw-regular); }
 .packet-lasthops ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
 .packet-hops__table { font-size: var(--fs-small); }
+
+/* Touch: what can be tapped in an open packet and above the list is 44 px tall (and wide, for the close
+   button), on a phone and on any coarse pointer. The marks keep their size; the box around them grows. */
+@media (max-width: 720px), (pointer: coarse) {
+  .packet-detail .record-header__actions .btn { min-width: 44px; min-height: 44px; }
+  .packet-copy__name a, .packet-radios a, .packet-json, .packets-browser .filter-reset { display: inline-flex; align-items: center; min-height: 44px; }
+  .packet-hops > summary { padding-block: var(--space-3); min-height: 44px; }
+  .packet-radios li .meta { margin-top: calc(-1 * var(--space-2)); }
+}

@@ -1,7 +1,7 @@
 /**
  * Packets heard: the broadcast packets SIERRA's gateway radios recorded,
- * newest first, and for the one that is open, how far it went: the chain of
- * repeaters to each radio that heard it, which radios were listening and did
+ * newest first, and for the one that is open, how it reached them: the chain
+ * of repeaters to each radio that heard it, which radios were listening and did
  * not, and which cannot be spoken for. Every word is decided in
  * `mesh-packets.ts`; this file reads the API and renders.
  */
@@ -19,19 +19,31 @@ import { badge, callout, closeLink, moreLink, propertyList, recordHeader, stat }
 import { defineSelect, type SelectProps } from "@sierragridteam/design-system/lib/select";
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
 import {
-  ABOUT, PACKET_KINDS, copyView, hopSpread, hopsText, isPacketHash, kindWords, lastHops, linkRows, listCount, listEmpty, outOf, packetAnswer, packetDay,
-  packetFailure, packetKey, packetRow, packetClock, reporting, sharedStart, showHeardBy,
-  type Delivery, type Packet, type PacketDetail, type PacketKind, type Read, type Step,
+  ABOUT, PACKET_KINDS, copyView, hopSummary, hopsText, isPacketHash, kindWords, lastHops, linkRows, listCount, listEmpty, listEnd, outOf, packetAnswer, packetDay,
+  packetFailure, packetKey, packetRow, packetClock, prefixKey, reporting, sharedStart, showHeardBy,
+  type Delivery, type ListState, type Packet, type PacketDetail, type PacketKind, type Read, type Step,
 } from "../mesh-packets";
 
 const PAGE = 100;
-/** A request reads a bounded stretch of the record and can come back empty with more behind it: follow it this many times before showing what there is. */
+/**
+ * A request reads a bounded stretch of the record and can come back empty with
+ * more behind it. That many are followed for one step (the first read, a
+ * scroll, a click); then the page stops and the reader decides whether to
+ * keep looking, so a filter that matches nothing cannot read without end.
+ */
 const EMPTY_PAGES = 5;
+/**
+ * The whole kept record is asked for, not the service's default of the last
+ * 24 hours: more days than it keeps, which it moves up to where the record
+ * starts and names in its answer (`from`). What the page says is "all" or
+ * "none" is said of that answered start.
+ */
+const WINDOW_DAYS = 8;
 const selectionSchema = { packet: param.string(""), at: param.string("") };
 type Selection = { packet: string; at: string };
 type Opened = { state: "none" } | { state: "loading" } | { state: "ready"; value: PacketDetail } | { state: "failed"; error: unknown };
 type Page = {
-  packets: Packet[]; next: string; keptSince: string | null; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
+  packets: Packet[]; next: string; from: string | null; stalled: boolean; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
   delivery: Read<Delivery>; recentFrom: number; selected: Selection; opened: Opened; readAt: number; refreshing: boolean;
 };
 
@@ -40,24 +52,28 @@ export async function mount(ctx: Context) {
   const { state, client, $, signal } = ctx;
   const kind = (state.packetKind || "") as PacketKind | "";
   const store = createStore<Page>({
-    packets: [], next: "", keptSince: null, loading: true, failed: false, loadingMore: false, pageError: "",
+    packets: [], next: "", from: null, stalled: false, loading: true, failed: false, loadingMore: false, pageError: "",
     delivery: { state: "loading" }, recentFrom: NaN, selected: { packet: state.packet || "", at: state.packetAt || "" }, opened: { state: "none" }, readAt: 0, refreshing: false,
   });
   const link = (patch: Partial<UrlState>) => stateUrl({ ...state, ...patch });
   const nodeReport = (id: string) => stateUrl({ ...state, topic: "events", layer: "MESH", eventStatus: "current", record: id, revision: "", autoSelect: true, timeExplicit: false });
 
   // ---- The list ----
-  let next = "";
-  /** One page of the record, following pages that came back empty because the request had read its fill. */
+  const windowFrom = new Date(Date.now() - WINDOW_DAYS * 86_400_000).toISOString();
+  // `next` is the cursor of the list on screen. `list` counts the lists there have been: a refresh that
+  // replaces the list starts another, and an older page still in flight for the one before is dropped.
+  let next = "", list = 0;
+  /** One step through the record: a page, or up to EMPTY_PAGES of them while they come back empty with more behind. */
   async function readPage(before: string) {
     let cursor = before, last;
     for (let i = 0; i < EMPTY_PAGES; i++) {
-      last = await data(client.listMeshPackets({ limit: PAGE, ...(kind ? { kind } : {}), ...(cursor ? { before: cursor } : {}) }, { signal }));
+      last = await data(client.listMeshPackets({ from: windowFrom, limit: PAGE, ...(kind ? { kind } : {}), ...(cursor ? { before: cursor } : {}) }, { signal }));
       if (last.packets.length || !last.truncated || !last.nextBefore) break;
       cursor = last.nextBefore;
     }
     return last!;
   }
+  const cursorOf = (page: { truncated: boolean; nextBefore: string }) => (page.truncated ? page.nextBefore : "");
   async function loadFirst() {
     const page = await readPage("");
     if (signal.aborted) return;
@@ -68,24 +84,29 @@ export async function mount(ctx: Context) {
     const joins = fresh.some((p) => seen.has(packetKey(p))) || !page.truncated;
     if (had.length && joins) {
       const byKey = new Map([...had, ...fresh].map((p) => [packetKey(p), p]));
-      store.set({ packets: [...byKey.values()].sort(newestFirst), keptSince: page.keptSince, readAt: Date.now() });
+      store.set({ packets: [...byKey.values()].sort(newestFirst), from: page.from, readAt: Date.now() });
     } else {
-      next = page.truncated ? page.nextBefore : "";
-      store.set({ packets: fresh, next, keptSince: page.keptSince, readAt: Date.now() });
+      list++;
+      next = cursorOf(page);
+      // Nothing found and more behind: the step's bound was reached, and going on is the reader's choice.
+      store.set({ packets: fresh, next, from: page.from, stalled: !fresh.length && !!next, loadingMore: false, pageError: "", readAt: Date.now() });
     }
   }
   const newestFirst = (a: Packet, b: Packet) => Date.parse(b.firstHeardAt) - Date.parse(a.firstHeardAt) || a.hash.localeCompare(b.hash);
-  async function loadMore() {
-    if (store.get().loadingMore || !next) return;
+  async function loadMore(manual: boolean) {
+    const now = store.get();
+    // A step that found nothing is not repeated by scrolling: only a click goes further back.
+    if (now.loadingMore || !next || (now.stalled && !manual)) return;
+    const mine = list;
     store.set({ loadingMore: true, pageError: "" });
     try {
       const page = await readPage(next);
-      if (signal.aborted) return;
-      next = page.truncated ? page.nextBefore : "";
+      if (signal.aborted || mine !== list) return;
+      next = cursorOf(page);
       const byKey = new Map([...store.get().packets, ...(page.packets as Packet[])].map((p) => [packetKey(p), p]));
-      store.set({ packets: [...byKey.values()].sort(newestFirst), next, keptSince: page.keptSince });
-    } catch { if (!signal.aborted) store.set({ pageError: "Older packets could not be read. The ones above are kept; try again." }); }
-    finally { if (!signal.aborted) store.set({ loadingMore: false }); }
+      store.set({ packets: [...byKey.values()].sort(newestFirst), next, from: page.from, stalled: !page.packets.length && !!next });
+    } catch { if (!signal.aborted && mine === list) store.set({ pageError: "Older packets could not be read. The ones above are kept; try again." }); }
+    finally { if (!signal.aborted && mine === list) store.set({ loadingMore: false }); }
   }
   async function loadDelivery() {
     try {
@@ -125,8 +146,17 @@ export async function mount(ctx: Context) {
     const packet = isPacketHash(to.packet) ? to.packet : "";
     Object.assign(state, { packet, packetAt: packet ? to.at : "" });
     if (!packet) {
+      const was = store.get().selected;
       store.set({ selected: { packet: "", at: "" }, opened: { state: "none" } });
-      if (byReader && !wide()) scrollTo({ top: listScrollY, behavior: "instant" });
+      if (!byReader) return;
+      if (!wide()) scrollTo({ top: listScrollY, behavior: "instant" });
+      // Closing puts the reader back where they came from: the packet's row, or the list's heading when the row is no longer listed.
+      requestAnimationFrame(() => {
+        if (signal.aborted || mine !== run) return;
+        const rows = [...ctx.root.querySelectorAll<HTMLElement>(".packet-row")];
+        const row = rows.find((r) => r.dataset.packet === was.packet && (!was.at || r.dataset.at === was.at)) ?? rows.find((r) => r.dataset.packet === was.packet);
+        (row ?? ctx.root.querySelector<HTMLElement>("#packet-list-heading"))?.focus({ preventScroll: true });
+      });
       return;
     }
     store.set({ selected: { packet, at: to.at }, opened: { state: "loading" } });
@@ -148,23 +178,22 @@ export async function mount(ctx: Context) {
   }
 
   // ---- The page ----
-  const kindOptions = [{ value: "", label: "Every kind", short: "Every kind" }, ...PACKET_KINDS.map((k) => ({ value: k, label: kindWords(k).label + "s", short: kindWords(k).label + "s" }))];
+  const kindOptions = [{ value: "", label: "Every kind", short: "Every kind" }, ...PACKET_KINDS.map((k) => ({ value: k, label: kindWords(k).filter, short: kindWords(k).filter }))];
   region($("content"), store, (s) => {
     const rep = reporting(s.delivery, Date.now());
     const heardBy = showHeardBy(s.packets, rep.radios.length);
-    const listState = { loading: s.loading, failed: s.failed, packets: s.packets, more: !!s.next, kind, keptSince: s.keptSince, stream: rep.state };
-    const spread = hopSpread(s.packets);
+    const listState: ListState = { loading: s.loading, failed: s.failed, packets: s.packets, more: !!s.next, kind, from: s.from, stream: rep.state };
+    const hops = hopSummary(s.packets, s);
     const open = !!s.selected.packet;
     let day = "";
     return html`
-      ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Packets heard", lead: ABOUT.what })}
-      <p class="packets-about">${ABOUT.not}</p>
+      ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Packets heard", lead: ABOUT })}
       ${rep.warning ? html`<div class="packets-warning">${callout(rep.warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
       <div class="stats stats--compact packets-stats">
         ${stat({ label: "Gateway radios reporting", value: rep.value, sub: rep.sub })}
-        ${stat({ label: "Hops to reach a gateway", value: spread ? `${spread.median} typical` : s.loading && !s.failed ? "…" : "—",
-          sub: spread ? `From ${spread.min} to ${spread.max} in the ${spread.count.toLocaleString("en-US")} listed. A hop is one repeater passing a packet on` : s.failed && !s.packets.length ? "Not known: the packet record could not be read" : s.loading ? "Reading the packet record" : "No repeated packet in the list" })}
+        ${stat({ label: "Longest recorded path", value: hops.value, sub: hops.sub })}
       </div>
+      <p class="meta packets-summary">${rep.line}${hops.line ? ` ${hops.line}` : ""}</p>
       <div class=${`report-browser packets-browser${open ? " has-selection" : ""}`}>
         <section class="browser-results" aria-label="Packets">
           <form class="browser-filters" aria-label="Filter packets" @submit=${(event: Event) => event.preventDefault()}>
@@ -173,10 +202,10 @@ export async function mount(ctx: Context) {
                 @change=${(event: Event) => void navigate(link({ packetKind: ((event.currentTarget as { value?: string }).value || "") as PacketKind | "" }))}></sierra-select>
             </div>
           </form>
-          <h2 class="sr-only">Packets, newest first</h2>
+          <h2 id="packet-list-heading" class="sr-only" tabindex="-1">Packets, newest first</h2>
           <div class="browser-count">
             <p id="packet-count" class="meta" role="status">${listCount(listState)}</p>
-            ${s.readAt ? html`<button type="button" class="filter-reset" ?disabled=${s.refreshing} @click=${() => void refresh()}>${s.refreshing ? "Reading…" : "Check for newer"}</button>` : nothing}
+            ${s.readAt ? html`<button type="button" class="filter-reset" ?disabled=${s.refreshing || s.loadingMore} @click=${() => void refresh()}>${s.refreshing ? "Reading…" : "Check for newer"}</button>` : nothing}
           </div>
           ${s.loading && !s.packets.length ? html`<div aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(() => html`<div class="skeleton skeleton--row"></div>`)}</div>` : nothing}
           ${s.packets.length ? html`
@@ -186,11 +215,11 @@ export async function mount(ctx: Context) {
                 const row = packetRow(p, outOf(p, rep.radios.length, s.recentFrom));
                 const heading = row.day !== day ? ((day = row.day), html`<li class="packet-day"><h3 class="browser-day">${row.day}</h3></li>`) : nothing;
                 const current = p.hash === s.selected.packet && (!s.selected.at || s.selected.at === p.firstHeardAt);
-                return html`${heading}<li><a class=${`packet-row${current ? " is-selected" : ""}`} href=${link({ packet: p.hash, packetAt: p.firstHeardAt })} aria-current=${current ? "true" : "false"}
+                return html`${heading}<li><a class=${`packet-row${current ? " is-selected" : ""}`} href=${link({ packet: p.hash, packetAt: p.firstHeardAt })} data-packet=${p.hash} data-at=${p.firstHeardAt} aria-current=${current ? "true" : "false"}
                   @click=${(event: MouseEvent) => { if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); select({ packet: p.hash, at: p.firstHeardAt }); }}>
                   <time class="packet-row__time" datetime=${p.firstHeardAt}>${row.time}<span class="sr-only"> PT, </span></time>
                   <span class="packet-row__kind">${row.kind}<span class="sr-only">, </span></span>
-                  <span class="packet-row__hops">${row.hops}<span class="sr-only">, </span></span>
+                  <span class="packet-row__hops" title=${`The most hops any recorded copy took: ${row.hopsFull}`}>${row.hops}<span class="sr-only">${/^up to/.test(row.hops) ? " hops" : ""}, </span></span>
                   ${heardBy ? html`<span class="packet-col--heard"><span class="packet-row__by">Heard by </span>${row.heard}</span>` : html`<span class="sr-only">heard by ${row.heard}</span>`}
                   <code class="packet-col--id"><span class="sr-only">, packet id </span>${p.hash}</code>
                 </a></li>`;
@@ -198,17 +227,18 @@ export async function mount(ctx: Context) {
             </div>` : nothing}
           ${s.failed && !s.packets.length ? callout(html`<p>Nothing here says what was or was not heard.</p><button class="btn btn--outline" data-retry>Try again</button>`, { tone: "brass" })
             : s.failed ? html`<p class="meta" role="status">Newer packets could not be read; the list is as of ${fmt(s.readAt)}.</p>` : nothing}
-          ${!s.loading && !s.failed && !s.packets.length ? (() => { const empty = listEmpty(listState); return html`<div class="browser-empty"><h2>${empty.title}</h2><p>${empty.text}</p>${kind ? moreLink(link({ packetKind: "" }), "Show every kind") : nothing}</div>`; })() : nothing}
+          ${!s.loading && !s.failed && !s.packets.length ? (() => { const empty = listEmpty(listState); return html`<div class="browser-empty"><h2>${empty.title}</h2><p>${empty.text}</p>${kind && !s.next ? moreLink(link({ packetKind: "" }), "Show every kind") : nothing}</div>`; })() : nothing}
           ${!s.loading && (s.packets.length || s.next) ? html`<sierra-load-more class="browser-pagination" .props=${{
-            hasMore: !!s.next, loading: s.loadingMore, error: s.pageError || undefined, label: "Load older packets",
-            endLabel: s.packets.length ? "That is every packet on record: older ones have been removed." : "",
-          } satisfies LoadMoreProps} @load-more=${() => void loadMore()}></sierra-load-more>` : nothing}
+            hasMore: !!s.next, loading: s.loadingMore, error: s.pageError || undefined,
+            // After a step that found nothing, nothing more is read until the reader asks.
+            auto: !s.stalled, label: s.stalled ? "Keep looking further back" : "Load older packets", endLabel: listEnd(listState),
+          } satisfies LoadMoreProps} @load-more=${(event: Event) => void loadMore(!!(event as CustomEvent<{ manual?: boolean }>).detail?.manual)}></sierra-load-more>` : nothing}
         </section>
         <section id="packet-detail" class="browser-selection packet-detail" aria-label=${open ? "Selected packet" : "How to read a packet"}>
           ${open ? detailView(s) : howTo()}
         </section>
       </div>
-      <p class="meta packets-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}. The list does not refresh by itself: packets arrive every few seconds and the rows would move under you.` : s.failed ? "" : "Reading the record…"} What the gateway radios heard is not everything that was sent.</p>`;
+      <p class="meta packets-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}. The list does not refresh by itself, so rows do not move while you read; “Check for newer” reads it again.` : s.failed ? "" : "Reading the record…"} What the gateway radios heard is not everything that was sent.</p>`;
   }, { signal });
 
   function detailView(s: Page) {
@@ -223,15 +253,15 @@ export async function mount(ctx: Context) {
     if (s.opened.state !== "ready")
       return html`${recordHeader({ kicker: "Packet", title: "Reading this packet…", actions: close })}<div aria-hidden="true"><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div></div>`;
     const d = s.opened.value, p = d.packet, words = kindWords(p.kind), answer = packetAnswer(d);
-    const copies = d.copies.map((c) => copyView(c, p)), last = lastHops(d), links = linkRows(d), shared = sharedStart(d);
+    const copies = d.copies.map((c) => copyView(c, p)), last = lastHops(d), links = linkRows(d), shared = sharedStart(d), key = prefixKey(d);
     const json = `${GRID_API_ORIGIN}/api/v1/mesh/packets/${p.hash}?at=${encodeURIComponent(p.firstHeardAt)}`;
     return html`
-      ${recordHeader({ kicker: "How far it went", title: answer.title, subtitle: `${words.label} · first heard ${packetDay(p.firstHeardAt)}, ${packetClock(p.firstHeardAt)} PT`, actions: close })}
+      ${recordHeader({ kicker: "How it reached SIERRA's gateways", title: answer.title, subtitle: `${words.label} · first heard ${packetDay(p.firstHeardAt)}, ${packetClock(p.firstHeardAt)} PT`, actions: close })}
       <div class="packet-answer">${answer.lines.map((line) => html`<p>${line}</p>`)}</div>
 
       <section class="report-section" aria-labelledby="packet-paths">
         <h3 id="packet-paths">${copies.length > 1 ? "The way to each radio" : "The way it came"}</h3>
-        ${copies.some((c) => c.steps.some((step) => step.role === "repeater" && !step.named)) ? html`<p class="meta packet-key">Each numbered box is a repeater, shown as the first characters of its key that the packet carries. “1 of 4” means four nodes on record share them: it is one of those, and which one cannot be told.</p>` : nothing}
+        ${key ? html`<p class="meta packet-key">${key}</p>` : nothing}
         ${copies.map((c, i) => html`<article class="packet-copy" aria-labelledby=${`packet-copy-${i}`}>
           <h4 id=${`packet-copy-${i}`} class="packet-copy__name"><a href=${nodeReport(c.radio.id)}>${c.radio.name}</a>
             ${badge(d.copies[i].hops === null ? "Not repeated" : hopsText(d.copies[i].hops), { tone: "ok", dot: false })}${d.copies[i].late ? badge("Late", { tone: "elevated" }) : nothing}</h4>
@@ -275,11 +305,16 @@ export async function mount(ctx: Context) {
           { label: "Longest path recorded", value: p.maxHops === null ? undefined : hopsText(p.maxHops), missing: "No hops: not flooded" },
           { label: "Packet id", value: html`<code class="packet-id">${p.hash}</code><span class="packet-gloss">A fingerprint of the packet, the same at every radio that receives it. It is not its content.</span>` },
         ] })}
-        <p class="meta"><a href=${json}>This packet as JSON</a></p>
+        <p class="meta"><a class="packet-json" href=${json}>This packet as JSON</a></p>
       </section>`;
   }
 
   // ---- Start ----
+  // A packet named in the address is read beside the list, not after it, and the page is not busy for it:
+  // the open packet says for itself that it is being read.
+  selection = urlState(selectionSchema, { signal });
+  selection.subscribe((to) => { void open(to, true); }, { signal });
+  void open(selection.get(), false);
   void loadDelivery();
   try { await loadFirst(); }
   catch { if (!signal.aborted) store.set({ failed: true }); }
@@ -287,16 +322,13 @@ export async function mount(ctx: Context) {
   store.set({ loading: false });
   const savedY = Number(history.state?.scrollY) || 0;
   if (savedY > 0 && scrollY < savedY - 4) requestAnimationFrame(() => { if (!signal.aborted) scrollTo({ top: savedY, behavior: "instant" }); });
-  selection = urlState(selectionSchema, { signal });
-  selection.subscribe((to) => { void open(to, true); }, { signal });
-  await open(selection.get(), false);
 }
 
 /** Beside the list on a wide screen while no packet is open: what opening one shows, in the path's own boxes. */
 function howTo() {
   const example: Step[] = [{ role: "sender", label: "Sender", note: "not known", known: false }, { role: "repeater", n: 1, label: "7b", note: "1 of 4", named: false }, { role: "repeater", n: 2, label: "c0", note: "1 of 9", named: false }, { role: "receiver", label: "Gateway radio", note: "heard it" }];
   return html`<div class="packet-how">
-    <h2>Choose a packet to see how far it went</h2>
+    <h2>Choose a packet to see how it reached the gateways</h2>
     <p>Its path is drawn like this, from the sender to each gateway radio that heard it:</p>
     <ol class="packet-path" aria-hidden="true">${example.map(stepView)}</ol>
     <p>Each box between the two ends is a <strong>hop</strong>: a repeater that passed the packet on. A repeater stamps the packet with only the first characters of its key, such as <code>7b</code>. “1 of 4” means four nodes on record share those characters, so the repeater is one of them and is not named.</p>

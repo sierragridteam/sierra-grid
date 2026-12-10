@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  copyView, hopSpread, hopWords, hopsText, isPacketHash, kindWords, lastHops, linkRows, listCount, listEmpty, outOf, packetAnswer, packetClock, packetDay,
-  packetFailure, packetKey, packetRow, packetTitle, reporting, sharedStart, showHeardBy, signalText, STREAM_STALE_MS,
+  ABOUT, PACKET_KINDS, copyView, hopSpread, hopSummary, hopWords, hopsText, isPacketHash, kindWords, lastHops, linkRows, listCount, listEmpty, listEnd, mostHopsText, outOf, packetAnswer, packetClock, packetDay,
+  packetFailure, packetKey, packetRow, prefixKey, reporting, sharedStart, showHeardBy, signalText, STREAM_STALE_MS,
 } from "../src/lib/mesh-packets.ts";
 
 const now = Date.parse("2026-12-10T20:35:00Z");
@@ -25,7 +25,13 @@ test("a kind is said in plain words, and one this page does not know is still a 
   assert.equal(kindWords("CHANNEL_TEXT").label, "Channel message");
   assert.match(kindWords("CHANNEL_TEXT").gloss, /not stored/);
   assert.equal(kindWords("SOMETHING_NEW").label, "Broadcast packet");
-  assert.equal(packetTitle(packet()), "Channel message, first heard 11:53:39 PT");
+  // The filter's entries are written out, not made by adding an s.
+  assert.deepEqual(PACKET_KINDS.map((k) => kindWords(k).filter), ["Node announcements", "Channel messages", "Channel data", "Radio checks"]);
+});
+
+test("what a row is and what is absent is said in one statement", () => {
+  assert.match(ABOUT, /Not the text and not the sender: Grid holds neither and never guesses one\./);
+  assert.match(ABOUT, /Messages addressed to one node \(direct messages and their replies\) are not listed at all\./);
 });
 
 test("only a 16-character hex id is a packet id", () => {
@@ -40,10 +46,18 @@ test("hops: none is not zero, and zero is heard directly", () => {
   assert.equal(hopsText(35), "35 hops");
 });
 
-test("a row says time, kind and hops; with one radio reporting it does not count radios out of one", () => {
+test("a row's hops are the most any copy took, so it says up to: the open packet's first copy can be fewer", () => {
   const row = packetRow(packet({ maxHops: 35 }));
-  assert.deepEqual([row.time, row.kind, row.hops, row.heard], ["11:53:39", "Channel message", "35 hops", "1 radio"]);
-  assert.equal(packetRow(packet({ maxHops: 0 })).hops, "Direct");
+  assert.deepEqual([row.time, row.kind, row.hops, row.hopsFull, row.heard], ["11:53:39", "Channel message", "up to 35", "up to 35 hops", "1 radio"]);
+  assert.deepEqual(mostHopsText(1), { short: "up to 1", full: "up to 1 hop" });
+  assert.deepEqual(mostHopsText(0), { short: "Direct", full: "heard directly" }, "no copy took a hop: every one was direct");
+  assert.deepEqual(mostHopsText(null), { short: "Not repeated", full: "not repeated" });
+  // The row and the headline of the same packet: 3 at most in the list, 2 for the first copy. Neither denies the other.
+  const p = packet({ maxHops: 3 });
+  const answer = packetAnswer({ packet: p, copies: [copy(pinebrook, [hop("7b", 4), hop("cb", 5)], { timesHeard: 2 })], notHeard: [], unknown: [], links: [] });
+  assert.equal(packetRow(p).hops, "up to 3");
+  assert.equal(answer.title, "It reached SIERRA Pinebrook Gtwy after 2 hops");
+  assert.match(answer.lines.join(" "), /A later copy of the same packet came by a longer way: 3 hops\./);
   assert.equal(row.key, packetKey(packet()));
   assert.ok(!showHeardBy([packet()], 1), "one radio, one receiver each: the column would repeat itself");
   assert.ok(showHeardBy([packet()], 2));
@@ -67,9 +81,20 @@ test("the typical path is the middle of the listed packets, and packets that wer
   assert.equal(hopSpread([]), undefined);
 });
 
+test("the longest-path figure is named for what it is, and is not a number when the record was not read", () => {
+  const some = hopSummary([packet({ maxHops: 4 }), packet({ maxHops: 35 }), packet({ maxHops: 8 })], { loading: false, failed: false });
+  assert.equal(some.value, "8 hops typical");
+  assert.equal(some.sub, "The most hops any copy of a packet took, over the 3 listed: 4 to 35. A hop is one repeater passing a packet on");
+  assert.equal(some.line, "Longest recorded path: typically 8 hops (4 to 35 in the 3 listed).");
+  assert.deepEqual(hopSummary([], { loading: false, failed: true }), { value: "—", sub: "Not known: the packet record could not be read", line: "" });
+  assert.equal(hopSummary([], { loading: true, failed: false }).value, "…");
+  assert.equal(hopSummary([], { loading: false, failed: false }).sub, "No repeated packet in the list");
+});
+
 test("one radio reporting: it is named", () => {
   const r = reporting(delivery(), now);
   assert.deepEqual([r.state, r.value, r.sub, r.warning], ["current", "1", "SIERRA Pinebrook Gtwy", ""]);
+  assert.equal(r.line, "1 gateway radio reporting: SIERRA Pinebrook Gtwy.");
 });
 
 test("several radios: those with a recent hour are reporting; one that fell silent is said apart with when", () => {
@@ -82,6 +107,12 @@ test("several radios: those with a recent hour are reporting; one that fell sile
 test("a record that is behind is said so, with when it stopped, and never as a quiet mesh", () => {
   const r = reporting(delivery({ stream: { lastReceivedAt: new Date(now - STREAM_STALE_MS - 60_000).toISOString(), rolledUpThrough: "2026-12-10T20:00:00Z" } }), now);
   assert.equal(r.state, "behind");
+  // No count is given as fact: not in the tile, not in the line, and none for a row to be "of".
+  assert.deepEqual([r.value, r.radios.length, r.line], ["Not known", 0, "Which gateway radios are reporting is not known."]);
+  assert.ok(!/\d radio/.test(r.sub), r.sub);
+  // The same when the hourly figures stopped too (the radio's last hour is then as new as they reach).
+  const stuck = reporting(delivery({ stream: { lastReceivedAt: "2026-12-07T20:00:00Z", rolledUpThrough: "2026-12-07T20:00:00Z" }, receivers: [{ ...pinebrook, lastHeardHour: "2026-12-07T19:00:00Z" }] }), now);
+  assert.deepEqual([stuck.state, stuck.value, stuck.radios.length], ["behind", "Not known", 0]);
   assert.match(r.warning, /^No gateway radio has sent a record since Dec 10, 12:14 PT\. .*does not mean the mesh was quiet\.$/);
   const silent = reporting(delivery({ stream: { lastReceivedAt: null, rolledUpThrough: null } }), now);
   assert.deepEqual([silent.state, silent.value], ["silent", "None"]);
@@ -93,27 +124,54 @@ test("which radios are reporting is unknown when it could not be read, not none"
   assert.equal(reporting({ state: "loading" }, now).value, "…");
 });
 
-test("the count line says what is shown and that older packets remain", () => {
-  const base = { loading: false, failed: false, packets: [packet(), packet({ hash: "15117f97ef3c6427" })], more: true, kind: "", keptSince: "2026-12-03T20:00:00Z", stream: "current" };
-  assert.equal(listCount(base), "The 2 newest packets; the record goes back to Dec 3, 12:00 PT");
-  assert.equal(listCount({ ...base, more: false, kind: "ADVERT" }), "2 node announcements: all on record (the record goes back to Dec 3, 12:00 PT)");
-  assert.equal(listCount({ ...base, more: false, packets: [packet()], kind: "CHANNEL_TEXT" }), "1 channel message: all on record (the record goes back to Dec 3, 12:00 PT)");
-  assert.equal(listCount({ ...base, packets: [], loading: true }), "Reading the packet record…");
-  assert.equal(listCount({ ...base, packets: [], failed: true }), "The packet record could not be read.");
-  assert.equal(listCount({ ...base, packets: [] }), "No packets in the part of the record read so far.");
+// The page asks for the whole kept record; the service answers where what it read starts (`from`).
+const week = "2026-12-03T20:00:00Z", dayAgo = "2026-12-09T20:35:00Z";
+const listed = (over = {}) => ({ loading: false, failed: false, packets: [packet(), packet({ hash: "15117f97ef3c6427", firstHeardAt: "2026-12-05T03:10:00.000Z" })], more: false, kind: "", from: week, stream: "current", ...over });
+
+test("the count line says what is shown, and 'every one' only of the window read to its end", () => {
+  // A record a week deep, read to its end: packets from days ago are in it, and the sentence reaches that far.
+  assert.equal(listCount(listed()), "2 packets: every one recorded since Dec 3, 12:00 PT");
+  assert.equal(listEnd(listed()), "That is every packet recorded since Dec 3, 12:00 PT. Older ones have been removed from the record.");
+  // The same list out of an answer that only read the last day says a day, not a week.
+  assert.equal(listCount(listed({ from: dayAgo })), "2 packets: every one recorded since Dec 9, 12:35 PT");
+  assert.equal(listEnd(listed({ from: dayAgo })), "That is every packet recorded since Dec 9, 12:35 PT. Older ones have been removed from the record.");
+  // Older pages unread: no "every", no end.
+  assert.equal(listCount(listed({ more: true })), "The 2 newest packets; the record goes back to Dec 3, 12:00 PT");
+  assert.equal(listEnd(listed({ more: true })), "");
+  // No answered start: nothing is called complete.
+  assert.equal(listCount(listed({ from: null })), "2 packets");
+  assert.equal(listEnd(listed({ from: null })), "");
+  assert.equal(listCount(listed({ kind: "ADVERT" })), "2 node announcements: every one recorded since Dec 3, 12:00 PT");
+  assert.equal(listCount(listed({ packets: [packet()], kind: "CHANNEL_DATA" })), "1 channel data packet: every one recorded since Dec 3, 12:00 PT");
+  assert.equal(listEnd(listed({ kind: "RADIO_CHECK" })), "That is every radio check recorded since Dec 3, 12:00 PT. Older ones have been removed from the record.");
+  assert.equal(listCount(listed({ packets: [packet()], more: true })), "The newest packet; the record goes back to Dec 3, 12:00 PT");
+  assert.equal(listCount(listed({ packets: [], loading: true })), "Reading the packet record…");
+  assert.equal(listCount(listed({ packets: [], failed: true })), "The packet record could not be read.");
 });
 
-test("an empty list concludes nothing unless records were arriving", () => {
-  const base = { loading: false, failed: false, packets: [], more: false, kind: "", keptSince: "2026-12-03T20:00:00Z", stream: "current" };
-  assert.match(listEmpty(base).text, /^The gateway radios recorded none since Dec 3, 12:00 PT\. That is what they heard, not everything that was sent\.$/);
-  for (const stream of ["behind", "silent", "unknown", "loading"]) assert.match(listEmpty({ ...base, stream }).text, /does not mean nothing was sent/, stream);
-  const checks = listEmpty({ ...base, kind: "RADIO_CHECK" });
+test("'none' is never said while older pages are unread", () => {
+  for (const kind of ["", "RADIO_CHECK", "ADVERT"]) {
+    const s = listed({ packets: [], more: true, kind });
+    const said = `${listCount(s)} ${listEmpty(s).title} ${listEmpty(s).text} ${listEnd(s)}`;
+    assert.ok(!/on record(?!”)|recorded none|None was recorded|every/i.test(said), said);
+    assert.match(listEmpty(s).title, /found so far$/);
+    assert.match(listEmpty(s).text, /Older packets have not been looked at, so this is not “none on record”\./);
+  }
+  assert.equal(listCount(listed({ packets: [], more: true, kind: "RADIO_CHECK" })), "No radio checks in the part of the record read so far; older packets have not been read.");
+});
+
+test("an empty list read to its end concludes only for the window read, and only while records were arriving", () => {
+  const empty = listed({ packets: [] });
+  assert.equal(listEmpty(empty).text, "The gateway radios recorded none since Dec 3, 12:00 PT. That is what they heard, not everything that was sent.");
+  assert.match(listEmpty({ ...empty, from: dayAgo }).text, /^The gateway radios recorded none since Dec 9, 12:35 PT\./);
+  assert.match(listEmpty({ ...empty, from: null }).text, /nothing is concluded/);
+  for (const stream of ["behind", "silent"]) assert.equal(listEmpty({ ...empty, stream }).text, "The gateway radios' record is not current, so an empty list here does not mean nothing was sent.", stream);
+  assert.match(listEmpty({ ...empty, stream: "unknown" }).text, /could not be checked, so an empty list here does not mean nothing was sent/);
+  // Still reading which radios report: neither a conclusion nor a claim that the check failed.
+  assert.equal(listEmpty({ ...empty, stream: "loading" }).text, "Checking whether the gateway radios' record is current…");
+  const checks = listEmpty({ ...empty, kind: "RADIO_CHECK" });
   assert.equal(checks.title, "No radio checks on record");
-  assert.match(checks.text, /until SIERRA turns them on/);
-});
-
-test("before anything has been removed the record's reach is said as about a week", () => {
-  assert.equal(listCount({ loading: false, failed: false, packets: [packet()], more: true, kind: "", keptSince: null, stream: "current" }), "The newest packet; the record goes back about 7 days");
+  assert.match(checks.text, /^None was recorded since Dec 3, 12:00 PT\..*until SIERRA turns them on\.$/);
 });
 
 test("a repeater is its prefix and how many nodes share it; it is named only when the API names it", () => {
@@ -121,7 +179,8 @@ test("a repeater is its prefix and how many nodes share it; it is named only whe
   assert.equal(hopWords(hop("7b", 1)).named, false, "one candidate for a short prefix is still not a name");
   assert.match(hopWords(hop("7b", 1)).text, /does not name it/);
   assert.match(hopWords(hop("7b", 0)).text, /matches no node on record/);
-  assert.deepEqual(hopWords(hop("7b4c", 1, { id: "meshcore:7b4c", name: "SIERRA Eagle HQ" })), { label: "SIERRA Eagle HQ", note: "prefix 7b4c", named: true, text: "SIERRA Eagle HQ (by its prefix 7b4c)" });
+  // A name is the service's inference, and is worded as one.
+  assert.deepEqual(hopWords(hop("7b4c", 1, { id: "meshcore:7b4c", name: "SIERRA Eagle HQ" })), { label: "SIERRA Eagle HQ", note: "only node with 7b4c", named: true, text: "SIERRA Eagle HQ (the only node on record with prefix 7b4c)" });
   // A node on a hop several candidates share would be a guess: the prefix stands.
   assert.equal(hopWords(hop("7b", 3, { id: "x", name: "Should not show" })).label, "7b");
 });
@@ -155,6 +214,14 @@ test("a radio check is the one packet whose sender is named", () => {
   assert.equal(copyView(copy(pinebrook, []), packet({ check: { id: "c1", sender: eagle, sentAt: "" } })).steps[0].known, false);
 });
 
+test("'1 of N' is explained with a box the packet has, and not at all when it has none", () => {
+  const base = { packet: packet(), notHeard: [], unknown: [], links: [] };
+  assert.match(prefixKey({ ...base, copies: [copy(pinebrook, [hop("ab07", 1, { id: "x", name: "SIERRA Camp Connell" }), hop("be", 6)])] }), /“1 of 6” under be means 6 nodes on record share those characters/);
+  assert.equal(prefixKey({ ...base, copies: [copy(pinebrook, [hop("ab07", 1, { id: "x", name: "SIERRA Camp Connell" })])] }), "");
+  assert.equal(prefixKey({ ...base, copies: [copy(pinebrook, [hop("7b", 0), hop("7c", 1)])] }), "", "'not known' and '1 known' are not '1 of N'");
+  assert.equal(prefixKey({ ...base, copies: [copy(pinebrook, [])] }), "");
+});
+
 test("signal is the last hop's, with a true minus sign", () => {
   assert.equal(signalText({ snr: -7.26, rssi: -112 }), "SNR −7.3 dB · RSSI −112 dBm");
 });
@@ -184,6 +251,10 @@ test("several radios: who heard it, who was listening and did not, and who is un
   const all = packetAnswer({ ...d, notHeard: [], unknown: [] });
   assert.deepEqual(all.lines, ["Every one of the 2 radios listening at the time heard it."]);
   assert.equal(packetAnswer({ ...d, copies: [copy(pinebrook, [hop("7b", 4)]), copy(eagle, [hop("11", 4)])] }).title, "2 radios heard it, each after 1 hop");
+  // One copy repeated, one not flooded: "each after" would be false of the second.
+  const mixed = packetAnswer({ ...d, notHeard: [], unknown: [], copies: [copy(pinebrook, [hop("7b", 4), hop("cb", 5)]), copy(eagle, [], { hops: null })] });
+  assert.equal(mixed.title, "2 radios heard it");
+  assert.equal(mixed.lines[0], "1 copy came through 2 hops; 1 copy had not been repeated.");
 });
 
 test("a direct or unrepeated copy, a capped packet and no copies each have their own words", () => {

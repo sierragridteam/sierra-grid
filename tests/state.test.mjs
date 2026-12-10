@@ -128,4 +128,7 @@ test("Packets heard keeps the open packet, its time and the kind in the address,
   // Another page does not read or carry a packet.
   assert.equal(parseState(new URL("https://grid.test/mesh/?packet=33a3b8e10c53b900&kind=ADVERT")).packet, "");
   assert.equal(stateUrl(changeView(open, "mesh")), "/mesh/");
+  // It has no period: a hand-made history link is read as the plain page, so no period control mounts.
+  const dated = at("?mode=history&time=fixed&from=2026-11-01T00:00:00.000Z&to=2026-11-02T00:00:00.000Z");
+  assert.deepEqual([dated.mode, dated.timeExplicit, stateUrl(dated)], ["now", false, "/mesh/packets/"]);
 });
