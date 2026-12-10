@@ -4,13 +4,14 @@
  * attention, patterns across nodes, traffic and link quality.
  */
 import { nodeReportUrl } from "./mesh";
+import { changeView, stateUrl } from "../state";
 import type { Context } from "../context";
 import { pageHero } from "../hero";
 import { data } from "../context";
 import { fmt } from "../render";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
 import { html, nothing, repeat } from "@sierragridteam/design-system/lib/template";
-import { badge, card, heatmap, segmented, sparkline, stat } from "@sierragridteam/design-system/lib/ui";
+import { badge, card, heatmap, moreLink, segmented, sparkline, stat } from "@sierragridteam/design-system/lib/ui";
 import { createGeoMap, type SierraGeoMap } from "@sierragridteam/design-system/lib/geo-map";
 import { defineChartElements } from "@sierragridteam/design-system/lib/charts";
 import { defineSparkline } from "@sierragridteam/design-system/lib/sparkline";
@@ -54,11 +55,11 @@ const uptime = (seconds?: number | null) => (seconds === null || seconds === und
  * Relay and gateways: is each reporter reporting, is each gateway radio up,
  * and which radios each one reads. A host looks here for their own gateway.
  */
-function relayPanel(s: State, href: (key: string) => string) {
+function relayPanel(s: State, href: (key: string) => string, packets: string) {
   const groups = monitorGroups(s.radios, s.reporters, s.now);
   const gateways = groups.flatMap((g) => g.gateways), up = gateways.filter((r) => r.verdict.tone === "ok").length;
   const kicker = s.monitors === "ready" ? (gateways.length ? `${up} of ${gateways.length} gateways up · ${s.radios.length - gateways.length} repeaters read` : `${s.radios.length} radios read`) : "Who is watching the mesh";
-  return card({ variant: "panel", title: "Relay and gateways", kicker, as: "section", class: "mesh-relay" },
+  return card({ variant: "panel", title: "Relay and gateways", kicker, as: "section", class: "mesh-relay", actions: moreLink(packets, "Packets the gateways heard") },
     s.monitors === "loading" ? html`<p class="meta">Finding the relay's gateways…</p>`
     : s.monitors === "failed" ? html`<p class="meta">The relay's gateways could not be loaded. The rest of the page is current.</p>`
     : !groups.length ? html`<p class="meta">No radio is being read by a monitor right now.</p>`
@@ -109,6 +110,7 @@ export async function mountNetwork(ctx: Context) {
   const { client, state, $, signal } = ctx;
   defineChartElements(); defineSparkline();
   const href = (key: string) => nodeReportUrl(state, key);
+  const packetsUrl = stateUrl({ ...changeView(state, "packets"), timeExplicit: false });
   const store = createStore<State>({ nodes: [], links: [], generatedAt: 0, error: "", archives: new Map(), archivesLoading: true, archivesFailed: 0, heat: "packetsReceivedPerMinute", radios: [], reporters: [], monitors: "loading", now: Date.now() });
 
   /** The relay's gateways are not on the map (they have no published location), so they come from the mesh records. */
@@ -170,6 +172,7 @@ export async function mountNetwork(ctx: Context) {
     const monitored = regional.filter((n) => n.admin);
     return html`
       ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Mesh network",
+        actions: moreLink(packetsUrl, "Follow a packet to the gateways"),
         lead: html`<span class="mesh-live">${Number.isFinite(lastRelay) ? html`<span class="live-dot" aria-hidden="true"></span><strong>Live</strong> · last relay ${ageText(s.now - lastRelay)} ago · ${live.length} of ${regional.length} nodes active in the last hour` : html`Waiting for mesh activity…`}</span>` })}
       ${s.error ? html`<p class="callout">${s.error}</p>` : nothing}
       <div class="stats stats--compact mesh-kpis">
@@ -206,7 +209,7 @@ export async function mountNetwork(ctx: Context) {
           s.archives.size
             ? html`<sierra-line-chart class="ds-chart--quiet" .props=${chartProps("battery", s, () => ({ label: "Battery voltage by node, last 7 days", unit: "V", decimals: 2, timeZone: regionTimeZone, height: 200, timeDomain: [buckets[0], buckets.at(-1)! + HOUR], series: heatmapRows(monitored, s.archives, "batteryVolts", buckets).map((r) => ({ id: r.node.key, label: r.node.name.replace(/^SIERRA /, ""), points: buckets.map((time, i) => ({ time, value: r.values[i] })) })) }))}></sierra-line-chart>`
             : html`<p class="meta">${s.archivesLoading ? "Loading monitor readings…" : "No monitor readings."}</p>`)}
-        ${relayPanel(s, href)}
+        ${relayPanel(s, href, packetsUrl)}
         ${card({ variant: "panel", title: "Strongest links", kicker: "Most traffic in 72 h", as: "section", class: "mesh-links" }, linkTable(s, keys))}
         ${card({ variant: "panel", title: "Nodes", kicker: `${regional.length} in the region`, as: "section", class: "mesh-nodes" }, nodeTable(s, regional, issueOf, href))}
       </div>

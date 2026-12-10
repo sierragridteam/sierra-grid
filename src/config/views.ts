@@ -54,6 +54,15 @@ export const views = [
     chart: false,
   },
   {
+    id: "packets",
+    path: "/mesh/packets/",
+    label: "Packets heard",
+    module: "packets",
+    defaultMode: "now",
+    days: 1,
+    chart: false,
+  },
+  {
     id: "changes",
     path: "/history/",
     label: "Recent history",

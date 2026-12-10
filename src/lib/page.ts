@@ -81,6 +81,8 @@ async function run({ root: next, signal }: PageContext) {
           const parent =
             state.topic === "cameras"
               ? "roads"
+              : state.topic === "packets"
+                ? "mesh"
               : state.topic === "WEATHER_ALERT"
                 ? "weather"
                 : state.topic;
@@ -99,7 +101,10 @@ async function run({ root: next, signal }: PageContext) {
   const renderTrail = () => {
     const trail = $("trail");
     const detail = state.topic === "mesh" && !!state.node;
-    trail.innerHTML = detail
+    // Packets heard is a page under Mesh: the trail says so and leads back.
+    trail.innerHTML = state.topic === "packets"
+      ? `<a href="${esc(viewFor("mesh").path)}">${esc(viewFor("mesh").label)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc(viewFor("packets").label)}</span>`
+      : detail
       ? `<a href="${esc(stateUrl({ ...state, record: "", ...(state.topic === "mesh" ? { node: "", compare: "" } : {}) }))}">${esc(viewFor(state.topic).label)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc($("content").querySelector("h1")?.textContent || "Detail")}</span>`
       : "";
     try {

@@ -1,0 +1,100 @@
+/* Packets heard: a dense list of packets beside the open one, whose path is a chain of boxes.
+   The list-and-detail frame is the report browser's (event-browser.css). */
+/* The two figures are tiles where there is room and one line on a phone, so the list starts on the first screen. */
+.packets-summary { display: none; margin: 0 0 var(--space-3); }
+@media (max-width: 720px) {
+  .packets-stats { display: none; }
+  .packets-summary { display: block; }
+}
+.packets-warning { margin-bottom: var(--space-4); }
+.packets-stats { margin-bottom: var(--space-5); }
+.packets-filter { max-width: 16rem; }
+.packets-footnote { margin-top: var(--space-5); max-width: 90ch; }
+
+/* The list: one line a packet, the whole line the link. Columns are shared by the heading row
+   and every packet. The list is a narrow column beside the open packet, or a phone's width, so it
+   keeps to what chooses a packet: when, what, how far. How many radios heard it takes a second
+   line under the kind when radios can differ; the id shows only where there is room for it. */
+.packet-list { container-type: inline-size; }
+.packet-list__head, .packet-row { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) 5.5rem; column-gap: var(--space-3); align-items: center; padding-inline: var(--space-3); }
+.packet-list__head { padding-block: var(--space-2); border-bottom: var(--border); color: var(--ink-secondary); font-size: var(--fs-label-lg); letter-spacing: 0.06em; text-transform: uppercase; }
+.packet-rows { margin: 0; padding: 0; list-style: none; }
+.packet-day .browser-day { margin: 0; padding-inline: var(--space-3); }
+.packet-row { min-height: 44px; padding-block: var(--space-2); border-bottom: var(--border-soft); color: var(--ink-body); font-size: var(--fs-ui); text-decoration: none; }
+.packet-row:hover { background: var(--surface-raised); text-decoration: none; }
+.packet-row:focus-visible { outline: 2px solid var(--brand-green); outline-offset: -2px; border-radius: var(--radius-sm); }
+.packet-row.is-selected, .packet-row.is-selected:hover { box-shadow: inset 3px 0 0 var(--brand-green); background: var(--brand-green-tint); }
+.packet-row__time { font-variant-numeric: tabular-nums; color: var(--ink-strong); font-weight: var(--fw-medium); }
+.packet-row__kind { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.packet-row__hops { font-variant-numeric: tabular-nums; color: var(--ink-strong); white-space: nowrap; }
+.packet-row code { font-size: var(--fs-small); color: var(--ink-secondary); }
+.packet-row .packet-col--heard { grid-column: 2 / -1; color: var(--ink-secondary); font-size: var(--fs-small); }
+.packet-list__head .packet-col--heard, .packet-col--id { display: none; }
+@container (min-width: 40rem) {
+  .packet-list__head, .packet-row { grid-template-columns: 4.75rem 11rem 5.5rem minmax(0, 1fr); }
+  .packet-list--heard :is(.packet-list__head, .packet-row) { grid-template-columns: 4.75rem 11rem 5.5rem 9rem minmax(0, 1fr); }
+  .packet-row .packet-col--heard { grid-column: auto; font-size: inherit; }
+  /* The column has its heading here; the words stay for a screen reader, which is not read the heading row. */
+  .packet-row__by { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .packet-list__head .packet-col--heard, .packet-col--id { display: inline; }
+}
+/* Wide screens: the list always has the open packet's column beside it, so choosing one moves nothing. */
+@media (min-width: 1100px) {
+  .packets-browser { grid-template-columns: minmax(17rem, 0.8fr) minmax(0, 1.4fr); }
+  .packets-browser .browser-selection { border-left: var(--border); padding-left: var(--space-6); }
+  .packets-browser .browser-results { position: sticky; top: var(--space-4); max-height: calc(100vh - 2 * var(--space-4)); overflow-y: auto; padding: 4px var(--space-2) 4px 4px; margin: -4px 0 -4px -4px; }
+}
+@media (max-width: 1099px) { .packets-browser:not(.has-selection) .browser-selection { display: none; } }
+
+/* The open packet. */
+.packet-detail { display: grid; gap: var(--space-5); min-width: 0; }
+.packet-how { display: grid; gap: var(--space-3); max-width: 60ch; color: var(--ink-secondary); }
+.packet-how > * { margin: 0; }
+.packet-how h2 { color: var(--ink-strong); }
+.packet-detail > * { margin: 0; min-width: 0; }
+.packet-answer { display: grid; gap: var(--space-2); max-width: 75ch; }
+.packet-answer p { margin: 0; }
+.packet-answer p + p { color: var(--ink-secondary); font-size: var(--fs-ui); }
+.packet-key { max-width: 75ch; }
+.packet-copy { display: grid; gap: var(--space-3); min-width: 0; padding-block: var(--space-4); border-top: var(--border-soft); }
+.packet-copy:first-of-type { border-top: 0; padding-top: 0; }
+.packet-copy > * { margin: 0; min-width: 0; }
+.packet-copy__name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); font-family: var(--font-ui); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.packet-gloss { display: block; margin-top: 2px; color: var(--ink-secondary); font-size: var(--fs-small); font-weight: var(--fw-regular); max-width: 60ch; }
+.packet-id { overflow-wrap: anywhere; }
+
+/* The path: sender, each repeater, the radio. Boxes wrap; a short rule joins each to the one before,
+   so the order holds across lines without arrows a screen reader would read out. */
+.packet-path { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: 0; padding: 0; list-style: none; }
+.packet-step { position: relative; display: grid; align-content: center; justify-items: center; gap: 1px; min-width: 3.75rem; min-height: 3.25rem; padding: var(--space-3) var(--space-2) var(--space-1); border: var(--border); border-radius: var(--radius); background: var(--surface-card); text-align: center; }
+.packet-step + .packet-step::before { content: ""; position: absolute; top: 50%; right: 100%; width: var(--space-3); border-top: var(--border-w) solid var(--line-control); }
+.packet-step + .packet-step::after { content: ""; position: absolute; top: 50%; right: calc(100% + 1px); width: 5px; height: 5px; border-top: var(--border-w) solid var(--line-control); border-right: var(--border-w) solid var(--line-control); transform: translateY(-50%) rotate(45deg); transform-origin: center; margin-top: 0; }
+.packet-step { max-width: 100%; }
+/* A node's name is whatever its owner typed: one long unbroken word must wrap inside its box, its heading and its line. */
+.packet-step__label, .packet-copy__name a, .packet-radios a, .packet-lasthops, .packet-hops__table td, .packet-detail .record-header__title, .packet-answer { overflow-wrap: anywhere; min-width: 0; }
+.packet-step__label { font-family: var(--font-mono); font-size: var(--fs-ui); font-weight: var(--fw-medium); color: var(--ink-strong); line-height: 1.2; }
+.packet-step__note { font-size: var(--fs-label); color: var(--ink-secondary); line-height: 1.2; }
+.packet-step__n { position: absolute; top: 2px; left: 3px; font-size: var(--fs-label); line-height: 1; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+/* Not known: an outline with nothing in it. Known ends (a named repeater, the radio that heard it): a ground. */
+.packet-step--sender { border-style: dashed; background: transparent; }
+.packet-step--sender .packet-step__label, .packet-step--receiver .packet-step__label, .packet-step.is-named .packet-step__label { font-family: var(--font-ui); font-weight: var(--fw-semibold); }
+.packet-step--sender.is-known { border-style: solid; background: var(--brand-green-tint); }
+.packet-step.is-named { background: var(--surface-raised); }
+.packet-step--receiver { border-color: var(--brand-green); background: var(--brand-green-tint); padding-inline: var(--space-3); }
+
+.packet-radios, .packet-lasthops { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.packet-radios li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.packet-radios li .meta { flex-basis: 100%; }
+.packet-radios a { font-weight: var(--fw-semibold); }
+.packet-radios__unknown a { font-weight: var(--fw-regular); }
+.packet-lasthops ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
+.packet-hops__table { font-size: var(--fs-small); }
+
+/* Touch: what can be tapped in an open packet and above the list is 44 px tall (and wide, for the close
+   button), on a phone and on any coarse pointer. The marks keep their size; the box around them grows. */
+@media (max-width: 720px), (pointer: coarse) {
+  .packet-detail .record-header__actions .btn { min-width: 44px; min-height: 44px; }
+  .packet-copy__name a, .packet-radios a, .packet-json, .packets-browser .filter-reset { display: inline-flex; align-items: center; min-height: 44px; }
+  .packet-hops > summary { padding-block: var(--space-3); min-height: 44px; }
+  .packet-radios li .meta { margin-top: calc(-1 * var(--space-2)); }
+}

@@ -51,7 +51,7 @@ const groups = [
   },
 ];
 const at = isView(view) ? view.id : view.parent;
-const parent = at === "cameras" ? "roads"
+const parent = at === "cameras" ? "roads" : at === "packets" ? "mesh"
   : at === "WEATHER_ALERT" ? "weather" : at === "EVACUATION" ? "WILDFIRE" : at;
 ---
 

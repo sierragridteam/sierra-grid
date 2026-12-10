@@ -113,3 +113,22 @@ test("an old single-page link's JSON state is not search text", () => {
   const q = encodeURIComponent(JSON.stringify({ topic: "events" }));
   assert.equal(parseState(new URL("https://grid.test/?q=" + q), now).query, "");
 });
+
+test("Packets heard keeps the open packet, its time and the kind in the address, validated", () => {
+  const at = (search) => parseState(new URL("https://grid.test/mesh/packets/" + search));
+  const open = at("?packet=33A3B8E10C53B900&at=2026-12-10T19:53:39.039Z&kind=CHANNEL_TEXT");
+  assert.deepEqual([open.topic, open.packet, open.packetAt, open.packetKind], ["packets", "33a3b8e10c53b900", "2026-12-10T19:53:39.039Z", "CHANNEL_TEXT"]);
+  assert.equal(stateUrl(open), "/mesh/packets/?kind=CHANNEL_TEXT&packet=33a3b8e10c53b900&at=2026-12-10T19%3A53%3A39.039Z");
+  // Malformed values fall away; a time without a packet names nothing.
+  const bad = at("?packet=../etc&at=yesterday&kind=EVERYTHING");
+  assert.deepEqual([bad.packet, bad.packetAt, bad.packetKind], ["", "", ""]);
+  assert.equal(at("?at=2026-12-10T19:53:39.039Z").packetAt, "");
+  assert.equal(at("?packet=33a3b8e10c53b900&at=<script>").packetAt, "");
+  assert.equal(stateUrl(bad), "/mesh/packets/");
+  // Another page does not read or carry a packet.
+  assert.equal(parseState(new URL("https://grid.test/mesh/?packet=33a3b8e10c53b900&kind=ADVERT")).packet, "");
+  assert.equal(stateUrl(changeView(open, "mesh")), "/mesh/");
+  // It has no period: a hand-made history link is read as the plain page, so no period control mounts.
+  const dated = at("?mode=history&time=fixed&from=2026-11-01T00:00:00.000Z&to=2026-11-02T00:00:00.000Z");
+  assert.deepEqual([dated.mode, dated.timeExplicit, stateUrl(dated)], ["now", false, "/mesh/packets/"]);
+});
