@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ABOUT, CLOCK_SKEW_MS, HOW_TO_READ, NAME_MAX, NO_CHANNELS, TEXT_MAX, channelEmpty, gatewayLine, groupByChannel, isChannelName, listCount, listEnd,
+  ABOUT, CHANNEL_MAX, STUCK, olderStep, CLOCK_SKEW_MS, HOW_TO_READ, LINES_MAX, MARKS_MAX, NAME_MAX, NO_CHANNELS, TEXT_MAX, channelEmpty, channelsEmpty, nameText, gatewayLine, groupByChannel, isChannelName, listCount, listEnd,
   messageKey, messageView, packetMessage, plainText, recordWarning, senderWords,
 } from "../src/lib/mesh-messages.ts";
 import { reporting } from "../src/lib/mesh-packets.ts";
@@ -28,7 +28,7 @@ test("text is what was typed without the characters nobody can see", () => {
   // Visible text is not touched: markup stays the characters it is, and a URL stays text.
   assert.equal(plainText('<img src=x onerror="alert(1)"> https://example.test/a?b=1&c=2'), '<img src=x onerror="alert(1)"> https://example.test/a?b=1&c=2');
   // Line breaks survive, runs of them and of spaces do not, and a carriage return is not a line.
-  assert.equal(plainText("  one \t two\r\n\n\n\nthree  "), "one two\n\nthree");
+  assert.equal(plainText("  one \t two\r\n\n\n\nthree  "), "one two\nthree");
   // A lone surrogate cannot break what is rendered after it.
   assert.equal(plainText(`a${"\ud83d"}b`), `a${cp(0xfffd)}b`);
   assert.equal(plainText(null), "");
@@ -110,15 +110,18 @@ test("the count says whether it is all of the window read", () => {
 
 test("an empty channel is what the gateways heard, and less when one was down, the record is behind, or the read failed", () => {
   const heard = channelEmpty("#fire", list());
-  assert.equal(heard.title, "Nothing heard on #fire since Dec 3, 19:00 PT");
+  assert.equal(heard.title, "Nothing recorded on #fire since Dec 3, 19:00 PT");
   assert.match(heard.text, /not proof that nobody used the channel/);
+  // Who is reporting is known for now only: nothing says the gateways listened through the whole window.
+  assert.match(heard.text, /^That is what the gateways recorded while they were listening\. Which gateways were listening before the last day is not shown here\./);
+  assert.doesNotMatch(heard.text, /every gateway|all that time|the whole/i);
   assert.equal(heard.known, true);
   // A gateway that was not reporting: unknown for it, never "nothing".
   const down = channelEmpty("#fire", list({ quiet: 1 }));
-  assert.equal(down.title, "Nothing heard on #fire since Dec 3, 19:00 PT");
-  assert.equal(down.text, "1 gateway was not reporting for some or all of that time. What it would have heard is unknown, so this is only what the others recorded.");
+  assert.equal(down.title, "Nothing recorded on #fire since Dec 3, 19:00 PT");
+  assert.equal(down.text, "1 gateway is not reporting now, and what it would have heard is unknown. Which gateways were listening before the last day is not shown here. This is only what was recorded.");
   assert.equal(down.known, false);
-  assert.match(channelEmpty("#fire", list({ quiet: 2 })).text, /^2 gateways were not reporting .+ What they would have heard is unknown/);
+  assert.match(channelEmpty("#fire", list({ quiet: 2 })).text, /^2 gateways are not reporting now, and what they would have heard is unknown/);
   // Nothing is concluded from a stale, unchecked or unread record, an unread tail, or a failed read.
   const cases = [list({ stream: "behind" }), list({ stream: "silent" }), list({ stream: "unknown" }), list({ stream: "loading" }), list({ more: true }), list({ failed: true }), list({ from: null })];
   for (const s of cases) {
@@ -133,6 +136,36 @@ test("an empty channel is what the gateways heard, and less when one was down, t
   // No wording anywhere calls a channel silent.
   for (const s of [list(), list({ quiet: 1 }), ...cases]) assert.doesNotMatch(JSON.stringify(channelEmpty("#fire", s)), /silent|not delivered/i);
   assert.match(NO_CHANNELS.text, /not a quiet mesh/);
+  // Several empty channels are one statement, not a heading and a paragraph each.
+  const many = channelsEmpty(["#fire", "#roads", "#weather"], list());
+  assert.equal(many.title, "Nothing recorded on #fire, #roads and #weather since Dec 3, 19:00 PT");
+  assert.match(many.text, /not proof that nobody used these channels/);
+  // A channel's name is a string from outside: one line, cut.
+  assert.equal([...channelsEmpty(["#" + "w".repeat(300)], list()).title].length < 120, true);
+});
+
+test("a text cannot be taller or wider than a message: marks on a letter and lines are bounded", () => {
+  // One letter under six hundred combining marks is one letter with a few.
+  const stacked = plainText("Z" + cp(0x0301).repeat(600) + " after");
+  assert.equal(stacked, "Z" + cp(0x0301).repeat(MARKS_MAX) + " after");
+  // An accent or two, as real names carry, is untouched.
+  assert.equal(plainText("e" + cp(0x0301) + "a" + cp(0x0308, 0x0304)), "e" + cp(0x0301) + "a" + cp(0x0308, 0x0304));
+  // Five hundred one-letter lines keep the first lines; the rest follows on the last one, up to a message's length.
+  const tall = plainText(Array.from({ length: 499 }, () => "x").join("\n"));
+  assert.equal(tall.split("\n").length, LINES_MAX);
+  assert.equal([...tall].length, TEXT_MAX + 1);
+  assert.equal(plainText(Array.from({ length: 9 }, (_, i) => `l${i}`).join("\n")), "l0\nl1\nl2\nl3\nl4\nl5 l6 l7 l8");
+  assert.equal(plainText("one\n\n\ntwo"), "one\ntwo");
+});
+
+test("a name that draws nothing is no name", () => {
+  for (const blank of [cp(0x3164), cp(0x3164, 0x3164, 0x20), cp(0x2800), cp(0x115f, 0x1160), cp(0xffa0), cp(0x3000), cp(0x200b, 0x2060)]) {
+    assert.deepEqual(senderWords(blank), { name: "No name given", given: false }, [...blank].map((c) => c.codePointAt(0).toString(16)).join(" "));
+    assert.equal(nameText(blank), "");
+  }
+  // A filler inside a real name does not make the name blank.
+  assert.equal(senderWords(`Example${cp(0x3164)}Sender`).given, true);
+  assert.equal(nameText("x".repeat(100), CHANNEL_MAX), "x".repeat(CHANNEL_MAX) + "…");
 });
 
 test("the record's warning is about messages, and there is none while records arrive", () => {
@@ -156,7 +189,7 @@ test("a packet's message is worded as the conversation words it, and a packet wi
   assert.equal(packetMessage(null), undefined);
   assert.equal(packetMessage(undefined), undefined);
   const said = packetMessage({ channel: "Public", text: `Hello${cp(0x202e)} there`, senderName: "", sentAt: "", corroboratedBy: 2 });
-  assert.deepEqual(said, { channel: "Public", sender: "No name given", senderGiven: false, text: "Hello there", wording: "Same text reported by 2 gateways" });
+  assert.deepEqual(said, { channel: "Public", channelName: "Public", sender: "No name given", senderGiven: false, text: "Hello there", wording: "Same text reported by 2 gateways" });
 });
 
 test("what is said once: names are unverified, and what is never here", () => {
@@ -165,4 +198,16 @@ test("what is said once: names are unverified, and what is never here", () => {
   assert.match(key, /may not have been listening/);
   assert.match(key, /Private channels and direct messages are never published/);
   assert.match(key, /rests on that one host/);
+});
+
+test("the list never asks for an older page that cannot get it anywhere", () => {
+  // The place to continue from is the place just asked for: asking again is the same request, forever.
+  assert.deepEqual(olderStep(["a"], ["b"], "same", { truncated: true, nextBefore: "same" }), { next: "", stalled: false, stuck: true });
+  // A page of messages the list already holds adds nothing: no more is asked for without the reader.
+  assert.deepEqual(olderStep(["a", "b"], ["a", "b"], "c1", { truncated: true, nextBefore: "c2" }), { next: "c2", stalled: true, stuck: false });
+  assert.deepEqual(olderStep(["a"], [], "c1", { truncated: true, nextBefore: "c2" }), { next: "c2", stalled: true, stuck: false });
+  // A page with something new goes on by itself, and the last page ends the list.
+  assert.deepEqual(olderStep(["a"], ["a", "b"], "c1", { truncated: true, nextBefore: "c2" }), { next: "c2", stalled: false, stuck: false });
+  assert.deepEqual(olderStep(["a"], ["b"], "c1", { truncated: false, nextBefore: "ignored" }), { next: "", stalled: false, stuck: false });
+  assert.match(STUCK, /older messages were not read\. This is not the whole record\./);
 });

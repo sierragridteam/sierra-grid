@@ -18,7 +18,7 @@ import { badge, callout, card, moreLink, segmented } from "@sierragridteam/desig
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
 import { reporting, type Delivery, type Read } from "../mesh-packets";
 import {
-  ABOUT, HOW_TO_READ, NAMES_NOTE, NO_CHANNELS, channelEmpty, gatewayLine, groupByChannel, listCount, listEnd, messageKey, messageView, recordWarning,
+  ABOUT, HOW_TO_READ, NAMES_NOTE, NO_CHANNELS, CHANNEL_MAX, STUCK, channelsEmpty, gatewayLine, nameText, olderStep, groupByChannel, listCount, listEnd, messageKey, messageView, recordWarning,
   type ListState, type Message,
 } from "../mesh-messages";
 
@@ -28,7 +28,7 @@ const EMPTY_PAGES = 5;
 /** The whole kept record is asked for (the service moves `from` up to where the record starts and names it in its answer). */
 const WINDOW_DAYS = 8;
 type Page = {
-  messages: Message[]; channels: string[] | null; next: string; from: string | null; stalled: boolean; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
+  messages: Message[]; channels: string[] | null; next: string; from: string | null; stalled: boolean; stuck: boolean; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
   delivery: Read<Delivery>; readAt: number; refreshing: boolean;
 };
 
@@ -36,7 +36,7 @@ export async function mount(ctx: Context) {
   defineLoadMore();
   const { state, client, $, signal } = ctx;
   const channel = state.channel || "";
-  const store = createStore<Page>({ messages: [], channels: null, next: "", from: null, stalled: false, loading: true, failed: false, loadingMore: false, pageError: "", delivery: { state: "loading" }, readAt: 0, refreshing: false });
+  const store = createStore<Page>({ messages: [], channels: null, next: "", from: null, stalled: false, stuck: false, loading: true, failed: false, loadingMore: false, pageError: "", delivery: { state: "loading" }, readAt: 0, refreshing: false });
   const link = (patch: Partial<UrlState>) => stateUrl({ ...state, ...patch });
   const packetUrl = (m: { hash: string; at: string }) => stateUrl({ ...changeView(state, "packets"), packet: m.hash, packetAt: m.at, timeExplicit: false });
 
@@ -46,7 +46,8 @@ export async function mount(ctx: Context) {
     let cursor = before, last;
     for (let i = 0; i < EMPTY_PAGES; i++) {
       last = await data(client.listMeshMessages({ from: windowFrom, limit: PAGE, ...(channel ? { channel } : {}), ...(cursor ? { before: cursor } : {}) }, { signal }));
-      if (last.messages.length || !last.truncated || !last.nextBefore) break;
+      // An empty page with more behind it is followed, as long as the service names a new place to go on from.
+      if (last.messages.length || !last.truncated || !last.nextBefore || last.nextBefore === cursor) break;
       cursor = last.nextBefore;
     }
     return last!;
@@ -63,19 +64,20 @@ export async function mount(ctx: Context) {
     else {
       list++;
       next = cursorOf(page);
-      store.set({ messages: fresh, channels: page.channels, next, from: page.from, stalled: !fresh.length && !!next, loadingMore: false, pageError: "", readAt: Date.now() });
+      store.set({ messages: fresh, channels: page.channels, next, from: page.from, stalled: !fresh.length && !!next, stuck: false, loadingMore: false, pageError: "", readAt: Date.now() });
     }
   }
   async function loadMore(manual: boolean) {
     const now = store.get();
     if (now.loadingMore || !next || (now.stalled && !manual)) return;
-    const mine = list;
+    const mine = list, asked = next;
     store.set({ loadingMore: true, pageError: "" });
     try {
-      const page = await readPage(next);
+      const page = await readPage(asked);
       if (signal.aborted || mine !== list) return;
-      next = cursorOf(page);
-      store.set({ messages: merged(store.get().messages, page.messages as Message[]), next, from: page.from, stalled: !page.messages.length && !!next });
+      const had = store.get().messages, step = olderStep(had.map(messageKey), (page.messages as Message[]).map(messageKey), asked, page);
+      next = step.next;
+      store.set({ messages: merged(had, page.messages as Message[]), next, from: page.from, stalled: step.stalled, stuck: step.stuck });
     } catch { if (!signal.aborted && mine === list) store.set({ pageError: "Older messages could not be read. The ones above are kept; try again." }); }
     finally { if (!signal.aborted && mine === list) store.set({ loadingMore: false }); }
   }
@@ -95,10 +97,11 @@ export async function mount(ctx: Context) {
 
   region($("content"), store, (s) => {
     const rep = reporting(s.delivery, Date.now()), warning = recordWarning(rep);
-    const listState: ListState = { loading: s.loading, failed: s.failed, count: s.messages.length, more: !!s.next, from: s.from, channel, stream: rep.state, quiet: rep.quiet.length };
+    const listState: ListState = { loading: s.loading, failed: s.failed, count: s.messages.length, more: !!s.next || s.stuck, from: s.from, channel, stream: rep.state, quiet: rep.quiet.length };
     const channels = s.channels ?? [];
     const groups = s.channels === null && !s.messages.length ? [] : groupByChannel(s.messages, channels, channel);
-    const options = [{ value: "", label: "Every channel" }, ...channels.map((c) => ({ value: c, label: c }))];
+    const options = [{ value: "", label: "Every channel" }, ...channels.map((c) => ({ value: c, label: channelName(c) }))];
+    const heard = groups.filter((g) => g.messages.length), empty = groups.filter((g) => !g.messages.length).map((g) => g.channel);
     return html`
       ${pageHero({ kicker: "SIERRA mesh · public channels", title: "Messages on public channels", lead: ABOUT, actions: meshPages(state, "messages") })}
       ${warning ? html`<div class="messages-warning">${callout(warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
@@ -114,10 +117,12 @@ export async function mount(ctx: Context) {
             : s.failed ? html`<p class="meta" role="status">Newer messages could not be read; the conversation is as of ${fmt(s.readAt)}.</p>` : nothing}
           ${!s.loading && !s.failed && s.channels !== null && !channels.length && !s.messages.length ? html`<div class="browser-empty"><h2>${NO_CHANNELS.title}</h2><p>${NO_CHANNELS.text}</p></div>` : nothing}
           ${s.messages.length ? html`<p class="meta messages-names">${NAMES_NOTE}</p>` : nothing}
-          ${s.loading && !s.messages.length ? nothing : repeat(groups, (g) => g.channel, (g) => channelView(g.channel, g.messages, listState, s.failed))}
+          ${s.loading && !s.messages.length ? nothing : repeat(heard, (g) => g.channel, (g) => channelView(g.channel, g.messages, listState))}
+          ${s.loading && !s.messages.length ? nothing : emptyChannels(empty, listState, s.failed, !heard.length)}
+          ${s.stuck ? html`<p class="meta messages-stuck" role="status">${STUCK}</p>` : nothing}
           ${!s.loading && (s.messages.length || s.next) ? html`<sierra-load-more class="browser-pagination" .props=${{
             hasMore: !!s.next, loading: s.loadingMore, error: s.pageError || undefined,
-            auto: !s.stalled, label: s.stalled ? "Keep looking further back" : "Load older messages", endLabel: listEnd(listState),
+            auto: !s.stalled, label: s.stalled ? "Keep looking further back" : "Load older messages", endLabel: s.stuck ? "" : listEnd(listState),
           } satisfies LoadMoreProps} @load-more=${(event: Event) => void loadMore(!!(event as CustomEvent<{ manual?: boolean }>).detail?.manual)}></sierra-load-more>` : nothing}
         </section>
         <aside class="messages-aside" aria-label="About these messages">
@@ -130,20 +135,22 @@ export async function mount(ctx: Context) {
       <p class="meta messages-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}. The conversation does not refresh by itself; “Check for newer” reads it again.` : s.failed ? "" : "Reading the messages…"} What the gateway radios heard is not everything that was sent.</p>`;
   }, { signal });
 
-  function channelView(name: string, messages: Message[], listState: ListState, failed: boolean) {
-    const id = `channel-${name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "x"}`;
-    if (!messages.length) {
-      if (failed) return nothing;
-      const empty = channelEmpty(name, listState);
-      return html`<section class="channel channel--empty" aria-labelledby=${id}>
-        <h2 id=${id} class="channel__name">${name}</h2>
-        <p class="channel__empty"><strong>${empty.title}.</strong> ${empty.text}</p>
-        ${channel && !listState.more ? moreLink(link({ channel: "" }), "Show every channel") : nothing}
-      </section>`;
-    }
+  /** A channel's name as shown: the service's, and still one line of bounded length. */
+  const channelName = (name: string) => nameText(name, CHANNEL_MAX) || "A channel without a name";
+  /** The channels with nothing listed, said once for all of them after the ones with messages: a line, not a heading and a paragraph each. */
+  function emptyChannels(names: string[], listState: ListState, failed: boolean, alone: boolean) {
+    if (!names.length || failed) return nothing;
+    const empty = channelsEmpty(names, listState);
+    return html`<section class=${`channels-empty${alone ? " channels-empty--alone" : ""}`} aria-label="Channels with nothing listed">
+      <p class="channel__empty"><strong>${empty.title}.</strong> ${empty.text}</p>
+      ${channel && !listState.more ? moreLink(link({ channel: "" }), "Show every channel") : nothing}
+    </section>`;
+  }
+  function channelView(name: string, messages: Message[], listState: ListState) {
+    const id = `channel-${name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 40) || "x"}`;
     let day = "";
     return html`<section class="channel" aria-labelledby=${id}>
-      <h2 id=${id} class="channel__name">${name}<span class="meta">${messages.length.toLocaleString("en-US")}${listState.more ? " read so far" : messages.length === 1 ? " message" : " messages"}</span></h2>
+      <h2 id=${id} class="channel__name"><bdi>${channelName(name)}</bdi><span class="meta">${messages.length.toLocaleString("en-US")}${listState.more ? " read so far" : messages.length === 1 ? " message" : " messages"}</span></h2>
       <ol class="message-list">${repeat(messages, messageKey, (m) => {
         const v = messageView(m);
         const heading = v.day !== day ? ((day = v.day), html`<li class="message-day"><h3 class="browser-day">${v.day}</h3></li>`) : nothing;
@@ -151,8 +158,8 @@ export async function mount(ctx: Context) {
         return html`${heading}<li class="message" data-message=${v.hash}>
           <time class="message__time" datetime=${v.at}>${v.time}<span class="sr-only"> PT</span></time>
           <div class="message__body">
-            <p class=${`message__sender${v.senderGiven ? "" : " is-missing"}`}><span class="sr-only">Name as typed: </span>${v.sender}</p>
-            <p class="message__text">${v.text}</p>
+            <p class=${`message__sender${v.senderGiven ? "" : " is-missing"}`}><span class="sr-only">Name as typed: </span><bdi>${v.sender}</bdi></p>
+            <p class="message__text" dir="auto">${v.text}</p>
             <p class="message__meta">
               <span class="message__hops">${v.hops}</span>
               <span>${v.heardBy}</span>

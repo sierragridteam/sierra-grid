@@ -120,7 +120,10 @@ newest message leading, then every published channel with nothing listed.
 
 - **A name and a text are a stranger's.** `plainText` and `senderWords` take
   out what cannot be seen (controls, direction overrides, zero-width and tag
-  characters) and cut to length; the view binds the result as a text node.
+  characters) and cut to length; a letter keeps at most four combining marks,
+  a text six lines, and a name of characters that draw nothing is no name
+  (`nameText`, which node, gateway and channel names go through as well). The
+  view binds the result as a text node, isolated in direction (`<bdi>`).
   Nothing in a message becomes markup or a link, and that names are unverified
   is said once above the list, not in every row.
 - **Copies are not confirmations.** "Heard by" is `receivers` (who has a copy
@@ -128,11 +131,17 @@ newest message leading, then every published channel with nothing listed.
   can be 1 or 0 and is then said plainly.
 - **No gateway is said to have missed a message.** A gateway that is not named
   may not have been listening; the packet's page says which were.
-- **An empty channel is never "quiet".** `channelEmpty` says "nothing heard …
+- **An empty channel is never "quiet".** `channelsEmpty` says it once for all
+  the channels with nothing, after the conversation: "nothing recorded …
   since" only when the window was read to its end while records were arriving,
-  and even then that it is no proof; with a gateway not reporting, a record
-  that is behind or unchecked, an unread tail or a failed read, it says that
-  instead and concludes nothing.
+  and even then that it is no proof and that who was listening before the last
+  day is not shown; with a gateway not reporting, a record that is behind or
+  unchecked, an unread tail or a failed read, it says that instead and
+  concludes nothing.
+- **The list does not ask in a loop.** `olderStep` stops the automatic
+  "load older" when the service names the place just asked for again (said as
+  "not the whole record") or when a page adds no new message (then the reader
+  asks, one request a press).
 
 Each message links to its packet (`?packet=&at=` on Packets heard), which is
 the drill-down: the path, the radios that were listening and did not hear it,
@@ -146,11 +155,22 @@ by), `/mesh/advert-reach` (nodes whose announcements were recorded) and, for a
 chosen node (`?node=`), `/mesh/reach-of`. Positions are the centroids of the
 mesh events list read without shapes.
 
-- **A row is a prefix, not a node.** A line is drawn only for a row the
-  service names a node for, when that node and the gateway both share a
-  position. Rows naming the same node are added up. Every other row is listed
-  beside the map under its gateway, with how many nodes share the prefix, and
-  is never drawn. A gateway without a position is listed whole and marked.
+- **A row is a prefix, not a node.** A name is the service's inference and
+  the page says so once (`INFERENCE`) and on each line. A line is drawn only
+  for a row the service names a node for and whose prefix could name one
+  (`namesNode`: two bytes or more, one candidate), when that node and the
+  gateway both share a position. Rows naming the same node are added up. Every
+  other row is listed under the map with its gateway, with how many nodes
+  share the prefix, and is never drawn.
+- **Not placed is not "shares no position".** `Placed.read` says how far the
+  positions were read; `unplaced` says "shares no position" only of a node
+  whose report was read and has none, and otherwise that the positions could
+  not be read, that the list was cut short, or that the node has no report.
+- **A zero needs a current record.** With no gateway in the answer,
+  `heardStats` gives "0" only while the gateways are reporting; otherwise "Not
+  known", with the same warning the messages page carries.
+- **Layout.** The map and the chosen node's panel are the first screen; the
+  gateways' cards follow in a grid. The card over the map is a label only.
 - **One way.** The page says, at the top and on each card, that this is what a
   gateway received and nothing about what it reaches. A node's reach is a line
   to each gateway that recorded its announcements, in its own colour, and is
@@ -161,12 +181,13 @@ mesh events list read without shapes.
   cannot be placed and is listed all the same.
 - **The window is the service's.** No `from`/`to` is sent (the shared default
   of 24 whole hours); the page prints the window answered and says when it was
-  shortened.
+  shortened. The announcements answer has its own window, printed with the
+  table.
 - **A busy service is waited for.** `readWithRetry` waits a 503's
-  `Retry-After` (seconds when it is a finite number, else 5, never more than
-  30), asks up to four times, then the page says the service is busy and
+  `Retry-After` (seconds when it is a finite number, else 5, never less than 1
+  or more than 30), asks up to four times, then the page says the service is busy and
   offers "Try again". Busy and failed are never an empty answer, and the page
-  itself is up while it waits.
+  itself is up while it waits. A node the reader has left stops asking.
 
 ## Packets heard
 

@@ -44,8 +44,16 @@ const dayAndMinute = (t: number) => `${dated.format(t)} PT`;
  * with it.
  */
 const UNSEEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B\u200C\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]|\uDB40[\uDC00-\uDC7F]/g;
-/** A message is a radio packet: a few hundred bytes at most. Anything longer is not one and is cut. */
-export const TEXT_MAX = 1000, NAME_MAX = 64;
+/** Characters that are there and draw nothing: spaces of every kind, the Hangul fillers, the blank Braille cell. A name or a text made only of these is not one. */
+const BLANK = /[\s\p{Z}\u115F\u1160\u2800\u3164\uFFA0]/gu;
+const drawsNothing = (text: string) => text.replace(BLANK, "") === "";
+/** A message is a radio packet: under two hundred bytes. Anything much longer is not one and is cut. */
+export const TEXT_MAX = 400, NAME_MAX = 64;
+/** A letter carries at most this many combining marks: more is a stack drawn over the lines around it, and a run of hundreds is one unbreakable word. */
+export const MARKS_MAX = 4;
+/** A message keeps this many lines; the rest of what was typed follows on the last one. A text of five hundred one-letter lines is not a column of the page. */
+export const LINES_MAX = 6;
+const MARKS = new RegExp(`(\\p{M}{${MARKS_MAX}})\\p{M}+`, "gu");
 const cut = (text: string, max: number) => { const chars = [...text]; return chars.length > max ? `${chars.slice(0, max).join("")}…` : text; };
 /**
  * A message's text as the page may show it: what was typed, without the
@@ -55,11 +63,22 @@ const cut = (text: string, max: number) => { const chars = [...text]; return cha
 export function plainText(value: unknown, max = TEXT_MAX): string {
   if (typeof value !== "string") return "";
   const sound = typeof value.toWellFormed === "function" ? value.toWellFormed() : value;
-  return cut(sound.replace(UNSEEN, "").replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), max);
+  const clean = sound.replace(UNSEEN, "").replace(MARKS, "$1").replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{2,}/g, "\n").trim();
+  if (drawsNothing(clean)) return "";
+  const lines = clean.split("\n");
+  return cut(lines.length > LINES_MAX ? [...lines.slice(0, LINES_MAX - 1), lines.slice(LINES_MAX - 1).join(" ")].join("\n") : clean, max);
+}
+/**
+ * A name on one line: a sender's, a node's, a gateway's, a channel's. All of
+ * them are typed by somebody into a radio, so all get the same guard, and one
+ * that draws nothing is no name ("").
+ */
+export function nameText(value: unknown, max = NAME_MAX): string {
+  return cut(plainText(value, Infinity).replace(/\s+/g, " "), max);
 }
 /** A sender's name on one line. `given` is false when nothing readable was typed. */
 export function senderWords(value: unknown): { name: string; given: boolean } {
-  const name = cut(plainText(value, Infinity).replace(/\s+/g, " "), NAME_MAX);
+  const name = nameText(value);
   return name ? { name, given: true } : { name: "No name given", given: false };
 }
 /** A channel's name as an address may carry it: `Public`, or a hashtag channel. What the service publishes is its own list. */
@@ -106,10 +125,10 @@ export function messageView(m: Message): MessageView {
 /** What a packet carries of a message, on the packet routes: the same text, name and count, without the receivers. */
 export type PacketMessage = { channel: string; text: string; senderName: string; sentAt: string; corroboratedBy: number };
 /** A packet's message as the packet list and the open packet show it. Nothing for a packet that has none. */
-export function packetMessage(message: PacketMessage | null | undefined): { channel: string; sender: string; senderGiven: boolean; text: string; wording: string } | undefined {
+export function packetMessage(message: PacketMessage | null | undefined): { channel: string; channelName: string; sender: string; senderGiven: boolean; text: string; wording: string } | undefined {
   if (!message) return undefined;
   const sender = senderWords(message.senderName), n = message.corroboratedBy;
-  return { channel: message.channel, sender: sender.name, senderGiven: sender.given, text: plainText(message.text) || "(no readable text)",
+  return { channel: message.channel, channelName: nameText(message.channel, CHANNEL_MAX) || "a channel without a name", sender: sender.name, senderGiven: sender.given, text: plainText(message.text) || "(no readable text)",
     wording: n >= 2 ? `Same text reported by ${n} gateways` : n === 1 ? "Text reported by one gateway" : "No listed gateway reported this text itself" };
 }
 
@@ -151,36 +170,60 @@ const sinceOf = (s: Pick<ListState, "from">) => (Number.isFinite(ms(s.from)) ? `
 export function listCount(s: ListState): string {
   if (s.failed && !s.count) return "The messages could not be read.";
   if (s.loading && !s.count) return "Reading the messages…";
-  const on = s.channel ? ` on ${s.channel}` : "", since = sinceOf(s);
+  const on = s.channel ? ` on ${nameText(s.channel, CHANNEL_MAX)}` : "", since = sinceOf(s);
   if (!s.count) return s.more ? `No message${on} in the part of the record read so far; older ones have not been read.` : `No message${on} listed.`;
   if (s.more) return `The ${s.count === 1 ? "newest message" : `${s.count.toLocaleString("en-US")} newest messages`}${on}${since ? `; the record goes back to ${dayAndMinute(ms(s.from))}` : ""}`;
   return since ? `${plural(s.count, "message")}${on}: every one the gateways recorded ${since}` : `${plural(s.count, "message")}${on}`;
 }
+/**
+ * What reading one older page leaves to do. The list asks for the next page by
+ * itself as the reader nears its end, so it must not ask when asking cannot
+ * get anywhere: a place to continue from that is the place just asked for is
+ * `stuck` (asking again is the same request, forever), and a page that adds
+ * no message the list lacks is `stalled` (the reader may ask for more by
+ * hand, one request a press).
+ */
+export function olderStep(held: Iterable<string>, pageKeys: string[], asked: string, page: { truncated: boolean; nextBefore: string }): { next: string; stalled: boolean; stuck: boolean } {
+  const next = page.truncated ? page.nextBefore : "";
+  if (next && next === asked) return { next: "", stalled: false, stuck: true };
+  const have = new Set(held);
+  return { next, stuck: false, stalled: !!next && !pageKeys.some((key) => !have.has(key)) };
+}
+/** Said under the list when the service gave no new place to continue from: the list is not the whole record. */
+export const STUCK = "The service gave the same place to continue from twice, so older messages were not read. This is not the whole record.";
 /** Under the last message once nothing older remains in the window read. */
 export function listEnd(s: ListState): string {
   const since = sinceOf(s);
   return s.more || !s.count || !since ? "" : `That is every message recorded ${since}. Older ones have been removed from the record.`;
 }
 /**
- * What a channel with nothing listed means. Never "the channel is quiet":
- * the most the record can say is that the gateways reporting recorded
- * nothing, and it says less when one was not reporting, when the record is
- * not current or could not be checked, or while older messages are unread.
+ * What channels with nothing listed mean, said once for all of them. Never
+ * "quiet": the most the record can say is that the gateways recorded nothing,
+ * and it says less when one is not reporting, when the record is not current
+ * or could not be checked, or while older messages are unread. Which gateways
+ * are reporting is known for now only (the delivery record's last day), so
+ * nothing here says they were listening through the whole window read.
  */
-export function channelEmpty(channel: string, s: ListState): { title: string; text: string; known: boolean } {
-  const title = `Nothing listed on ${channel}`;
-  if (s.failed) return { title, known: false, text: "The messages could not be read, so nothing is said about this channel." };
-  if (s.more) return { title: `Nothing on ${channel} so far`, known: false, text: "Only the newest part of the record has been read. Older messages have not been looked at, so this is not “none on record”." };
+export function channelsEmpty(channels: string[], s: ListState): { title: string; text: string; known: boolean } {
+  const names = list(channels.map((c) => nameText(c, CHANNEL_MAX) || "a channel without a name"));
+  const title = `Nothing listed on ${names}`;
+  if (s.failed) return { title, known: false, text: "The messages could not be read, so nothing is said about " + (channels.length === 1 ? "this channel." : "these channels.") };
+  if (s.more) return { title: `Nothing on ${names} so far`, known: false, text: "Only the newest part of the record has been read. Older messages have not been looked at, so this is not “none on record”." };
   if (s.stream === "loading") return { title, known: false, text: "Checking whether the gateways' record is current…" };
-  if (s.stream === "unknown") return { title, known: false, text: "Whether the gateways were reporting could not be checked, so an empty channel here does not mean nothing was sent." };
+  if (s.stream === "unknown") return { title, known: false, text: "Whether the gateways are reporting could not be checked, so an empty channel here does not mean nothing was sent." };
   if (s.stream !== "current") return { title, known: false, text: "The gateways' record is not current, so an empty channel here does not mean nothing was sent." };
   const since = sinceOf(s);
   if (!since) return { title, known: false, text: "The service did not say what period it read, so nothing is concluded from an empty channel." };
+  const before = "Which gateways were listening before the last day is not shown here.";
   if (s.quiet > 0)
-    return { title: `Nothing heard on ${channel} ${since}`, known: false,
-      text: `${plural(s.quiet, "gateway")} ${s.quiet === 1 ? "was" : "were"} not reporting for some or all of that time. What ${s.quiet === 1 ? "it" : "they"} would have heard is unknown, so this is only what the others recorded.` };
-  return { title: `Nothing heard on ${channel} ${since}`, known: true, text: "That is what the gateways recorded while they were listening. It is not proof that nobody used the channel." };
+    return { title: `Nothing recorded on ${names} ${since}`, known: false,
+      text: `${plural(s.quiet, "gateway")} ${s.quiet === 1 ? "is" : "are"} not reporting now, and what ${s.quiet === 1 ? "it" : "they"} would have heard is unknown. ${before} This is only what was recorded.` };
+  return { title: `Nothing recorded on ${names} ${since}`, known: true, text: `That is what the gateways recorded while they were listening. ${before} It is not proof that nobody used ${channels.length === 1 ? "the channel" : "these channels"}.` };
 }
+/** One channel's, for a list filtered to it. */
+export const channelEmpty = (channel: string, s: ListState) => channelsEmpty([channel], s);
+/** A channel's name is the service's, and still a string from outside: one line, cut to this length. */
+export const CHANNEL_MAX = 48;
 /** When the service publishes no channel at all. */
 export const NO_CHANNELS = { title: "No channel is published", text: "The Grid lists no public channel right now, so there is no message to show. That is a setting of the service, not a quiet mesh." };
 
@@ -195,10 +238,12 @@ export function gatewayLine(rep: Reporting): string {
  * Said above the conversation when its newest end cannot be trusted: the
  * gateways' record is behind or silent. Empty while records are arriving.
  */
-export function recordWarning(rep: Reporting): string {
+export function recordWarning(rep: Reporting, about: "messages" | "reach" = "messages"): string {
   if (!rep.warning) return "";
-  if (rep.state === "behind") return `${rep.warning.split(". ")[0]}. Messages sent after that are not here; that does not mean the channels were quiet.`;
-  return "No gateway radio is sending what it hears, or reporting is switched off. A message missing here was not recorded; that does not mean it was not sent.";
+  if (rep.state === "behind")
+    return `${rep.warning.split(". ")[0]}. ${about === "messages" ? "Messages sent after that are not here; that does not mean the channels were quiet." : "What the gateways heard after that is not here; that does not mean they heard nothing."}`;
+  return about === "messages" ? "No gateway radio is sending what it hears, or reporting is switched off. A message missing here was not recorded; that does not mean it was not sent."
+    : "No gateway radio is sending what it hears, or reporting is switched off. A gateway with nothing here is not a gateway that hears nobody.";
 }
 
 /** Said once on the page: what is listed, whose words these are, and what is never here. */

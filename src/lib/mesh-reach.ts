@@ -23,6 +23,8 @@
  */
 import { regionTimeZone } from "./time.ts";
 import { linkStrength, linkWeight, strengthTone } from "./mesh-fleet.ts";
+import { nameText } from "./mesh-messages.ts";
+import type { Reporting } from "./mesh-packets.ts";
 
 const ms = (value: unknown) => (typeof value === "string" && value ? Date.parse(value) : NaN);
 const plural = (n: number, one: string, many = one + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -43,13 +45,16 @@ export const RETRY_TRIES = 4;
  * The wait a refused request asks for, in milliseconds; `undefined` when the
  * error is not "busy, ask again" (anything but a 503). `Retry-After` is
  * seconds as a string, can be absent and can be an HTTP date: only a finite,
- * non-negative number of seconds is taken, else the default.
+ * non-negative number of seconds is taken, else the default. Never less than
+ * a second: "0" would make the tries one burst, which is what a busy service
+ * least needs.
  */
+export const RETRY_MIN_S = 1;
 export function retryDelayMs(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null || Number((error as { status?: unknown }).status) !== 503) return undefined;
   const raw = (error as { retryAfter?: unknown }).retryAfter;
   const s = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
-  return Math.min(Number.isFinite(s) && s >= 0 ? s : RETRY_DEFAULT_S, RETRY_MAX_S) * 1000;
+  return Math.min(Math.max(Number.isFinite(s) && s >= 0 ? s : RETRY_DEFAULT_S, RETRY_MIN_S), RETRY_MAX_S) * 1000;
 }
 export type Answer<T> = { state: "loading"; waiting?: { seconds: number; attempt: number; of: number } } | { state: "busy" } | { state: "failed" } | { state: "ready"; value: T };
 /**
@@ -101,15 +106,21 @@ export function windowText(w: Window): string {
 // ---- Where things are --------------------------------------------------------
 
 export type Position = [number, number];
-export type Placed = Map<string, { name: string; at?: Position }>;
+/**
+ * Where nodes are, and how far that was read: `read` (the whole list),
+ * `partial` (the list was cut short, so a node missing from it may have a
+ * position) or `failed` (nothing is known of anybody's position). A bare map
+ * counts as read.
+ */
+export type Placed = Map<string, { name: string; at?: Position }> & { read?: "read" | "partial" | "failed" };
 type NodeEvent = { id: string; headline?: string; mesh?: { name?: string } | null; geometry?: { centroid?: { lat: number; lng: number } | null } | null };
 /**
  * Every mesh node the events list serves, by id, with the position it shares
  * if it shares one. A node missing here (its report has expired, or the list
  * could not be read) cannot be placed, and one at 0,0 shares no position.
  */
-export function placeIndex(events: NodeEvent[]): Placed {
-  const out: Placed = new Map();
+export function placeIndex(events: NodeEvent[], read: NonNullable<Placed["read"]> = "read"): Placed {
+  const out: Placed = Object.assign(new Map(), { read });
   for (const e of events) {
     const c = e.geometry?.centroid;
     const at = c && Number.isFinite(c.lat) && Number.isFinite(c.lng) && (c.lat !== 0 || c.lng !== 0) && Math.abs(c.lat) <= 90 && Math.abs(c.lng) <= 180 ? [c.lng, c.lat] as Position : undefined;
@@ -118,6 +129,21 @@ export function placeIndex(events: NodeEvent[]): Placed {
   return out;
 }
 const where = (places: Placed, id: string) => places.get(id.toLowerCase())?.at;
+/**
+ * Why a node or gateway is not on the map, as words that follow its name
+ * ("shares no position"); "" when it is placed. "Shares no position" is said
+ * only of one whose report was read and has none: a failed or cut-short read
+ * of the positions is said as that.
+ */
+export function unplaced(places: Placed, id: string): string {
+  if (where(places, id)) return "";
+  if (places.read === "failed") return "could not be placed: where the nodes are could not be read";
+  if (places.has(id.toLowerCase())) return "shares no position";
+  if (places.read === "partial") return "could not be placed: the list of nodes was not read to its end";
+  return "has no report on record (it may have expired), so no position";
+}
+const gatewayName = (name: string) => nameText(name) || "A gateway without a name";
+const nodeName = (name: string, places: Placed, id: string) => nameText(name) || nameText(places.get(id.toLowerCase())?.name) || `Node ${nodeKey(id).slice(0, 8)}`;
 /** A node's public key, from its event id (`meshcore:<key>`). */
 export const nodeKey = (id: string) => id.replace(/^meshcore:/i, "").toLowerCase();
 
@@ -128,10 +154,14 @@ export type HeardFrom = Window & {
   radios: { radio: Ref; packets: number; copies: number; rows: number; truncated: boolean;
     heardFrom: { prefix: string; candidates: number; fromSender: boolean; node: Ref | null; packets: number; copies: number; snrMedian: number; rssiMedian: number; lastHeardAt: string }[] }[];
 };
-export type HeardNode = { id: string; name: string; prefixes: string[]; packets: number; copies: number; snr: number; rssi: number; signal: string; strength: "strong" | "fair" | "weak"; lastHeardAt: number; at?: Position };
+export type HeardNode = { id: string; name: string; prefixes: string[]; packets: number; copies: number; snr: number; rssi: number; signal: string; strength: "strong" | "fair" | "weak"; lastHeardAt: number; at?: Position;
+  /** Why it is not drawn; "" when it is placed. */
+  where: string };
 export type HeardPrefix = { prefix: string; packets: number; copies: number; text: string };
 export type GatewayHears = {
   id: string; name: string; at?: Position; packets: number; copies: number;
+  /** Why the gateway is not on the map; "" when it is. */
+  where: string;
   /** Rows the service names a node for, added up by node, most packets first. */
   nodes: HeardNode[];
   /** Rows that are a prefix and no single node. Listed, never drawn. */
@@ -152,9 +182,18 @@ function prefixWords(prefix: string, candidates: number): string {
   return `no node on record has a key starting ${prefix}`;
 }
 /**
+ * A row is a node's only when the service names one AND the prefix could name
+ * one: two bytes or more, carried by a single known node. The page checks the
+ * second itself, so a row that names a node for a one-byte or shared prefix
+ * is listed as the prefix it is and never drawn.
+ */
+export const namesNode = (row: { prefix: string; candidates: number; node: unknown }) => !!row.node && row.prefix.length >= 4 && row.candidates <= 1;
+/** Said once on the page and on a link's card: a name is the service's inference, not something a packet says. */
+export const INFERENCE = "A repeater's name here is an inference: a packet carries only the first bytes of the repeater's key, and the service names a node when exactly one known node's key starts with them. A one-byte prefix, or one that several nodes share, is never named or drawn.";
+/**
  * Each gateway's rows, read as far as they can be: named nodes added up (a
  * repeater can come under `e1`, `e11a` and `e11a04`, and only the rows the
- * service names are its for certain), the rest kept as prefixes.
+ * service names are taken as its), the rest kept as prefixes.
  */
 export function heardFromView(answer: HeardFrom, places: Placed): GatewayHears[] {
   return answer.radios.map((r) => {
@@ -162,23 +201,24 @@ export function heardFromView(answer: HeardFrom, places: Placed): GatewayHears[]
     let fromSender: GatewayHears["fromSender"];
     for (const row of r.heardFrom) {
       if (row.fromSender) { fromSender = { packets: (fromSender?.packets ?? 0) + row.packets, copies: (fromSender?.copies ?? 0) + row.copies }; continue; }
-      if (!row.node) { prefixes.push({ prefix: row.prefix || "??", packets: row.packets, copies: row.copies, text: prefixWords(row.prefix || "??", row.candidates) }); continue; }
+      if (!row.node || !namesNode(row)) { prefixes.push({ prefix: row.prefix || "??", packets: row.packets, copies: row.copies, text: prefixWords(row.prefix || "??", row.candidates) }); continue; }
       const id = row.node.id.toLowerCase(), had = nodes.get(id);
       // The signal is a median the rows cannot be combined into: the row with the most packets speaks for the node.
       const lead = !had || row.packets > had.top;
       nodes.set(id, {
-        id, name: row.node.name || places.get(id)?.name || `Node ${nodeKey(id).slice(0, 8)}`, prefixes: [...(had?.prefixes ?? []), row.prefix],
+        id, name: nodeName(row.node.name, places, id), where: unplaced(places, id), prefixes: [...(had?.prefixes ?? []), row.prefix],
         packets: (had?.packets ?? 0) + row.packets, copies: (had?.copies ?? 0) + row.copies,
         snr: lead ? row.snrMedian : had!.snr, rssi: lead ? row.rssiMedian : had!.rssi, signal: "", strength: "weak",
         lastHeardAt: Math.max(had?.lastHeardAt ?? -Infinity, ms(row.lastHeardAt)), at: where(places, id), top: Math.max(had?.top ?? 0, row.packets),
       });
     }
     const named = [...nodes.values()].map(({ top: _top, ...n }) => ({ ...n, signal: signalText(n.snr, n.rssi), strength: linkStrength(n.snr) })).sort((a, b) => b.packets - a.packets || a.name.localeCompare(b.name));
-    const at = where(places, r.radio.id), unplaced = named.filter((n) => !n.at).length, notes: string[] = [];
-    if (!at) notes.push("This gateway shares no position, so nothing it hears is drawn on the map.");
-    else if (unplaced) notes.push(`${plural(unplaced, "node")} it hears ${unplaced === 1 ? "shares" : "share"} no position and ${unplaced === 1 ? "is" : "are"} not drawn.`);
+    const at = where(places, r.radio.id), why = unplaced(places, r.radio.id), off = named.filter((n) => !n.at), notes: string[] = [];
+    if (places.read === "failed") notes.push("Where the nodes are could not be read, so nothing this gateway hears is drawn. That is not “shares no position”.");
+    else if (!at) notes.push(`This gateway ${why}, so nothing it hears is drawn on the map.`);
+    else if (off.length) notes.push(`${plural(off.length, "node")} it hears ${off.length === 1 ? "is" : "are"} not drawn: ${[...new Set(off.map((n) => n.where))].join("; ")}.`);
     if (r.truncated) notes.push("The service lists a gateway's 50 busiest rows; this one has more.");
-    return { id: r.radio.id.toLowerCase(), name: r.radio.name || "A gateway without a name", at, packets: r.packets, copies: r.copies, nodes: named, prefixes: prefixes.sort((a, b) => b.packets - a.packets), fromSender, truncated: r.truncated, notes };
+    return { id: r.radio.id.toLowerCase(), name: gatewayName(r.radio.name), at, where: why, packets: r.packets, copies: r.copies, nodes: named, prefixes: prefixes.sort((a, b) => b.packets - a.packets), fromSender, truncated: r.truncated, notes };
   });
 }
 /**
@@ -189,7 +229,7 @@ export function heardFromView(answer: HeardFrom, places: Placed): GatewayHears[]
 export function absentGateways(view: GatewayHears[], listed: Ref[], reportingIds: string[] | undefined): { id: string; name: string; text: string }[] {
   const have = new Set(view.map((g) => g.id)), on = reportingIds && new Set(reportingIds.map((id) => id.toLowerCase()));
   return listed.filter((r) => !have.has(r.id.toLowerCase())).map((r) => ({
-    id: r.id.toLowerCase(), name: r.name || "A gateway without a name",
+    id: r.id.toLowerCase(), name: gatewayName(r.name),
     text: !on ? "Not in this answer. Whether it was listening is not known." : on.has(r.id.toLowerCase()) ? "Recorded nothing it could name a last repeater for in these hours. That is not “hears nobody”." : "Not reporting, so what it hears is unknown. That is not “hears nobody”.",
   }));
 }
@@ -198,20 +238,55 @@ export function heardSummary(view: GatewayHears[]): { gateways: number; nodes: n
   const nodes = new Set(view.flatMap((g) => g.nodes.map((n) => n.id)));
   return { gateways: view.length, nodes: nodes.size, prefixes: view.reduce((n, g) => n + g.prefixes.length, 0), drawn: view.reduce((n, g) => n + (g.at ? g.nodes.filter((x) => x.at).length : 0), 0) };
 }
+type Figure = { value: string; sub: string };
+/**
+ * The two figures about the gateways. With no gateway in the answer, "0" is a
+ * finding only while the gateways are known to be reporting; when that could
+ * not be read, or their record is behind or silent, it is "Not known".
+ */
+export function heardStats(view: GatewayHears[], stream: Reporting["state"]): { known: boolean; gateways: Figure; nodes: Figure } {
+  const sum = heardSummary(view);
+  if (!view.length && stream !== "current")
+    return { known: false, nodes: { value: "Not known", sub: "" },
+      gateways: { value: "Not known", sub: stream === "loading" ? "No gateway is in this answer. Checking whether the gateways are reporting…"
+        : stream === "unknown" ? "No gateway is in this answer, and whether any is reporting could not be read. That is not “none heard”."
+        : "No gateway is in this answer, and the gateways' record is not current. That is not “none heard”." } };
+  if (!view.length)
+    return { known: true, nodes: { value: "—", sub: "" }, gateways: { value: "0", sub: "No gateway recorded a repeated packet in these hours. That is what was recorded, not “hears nobody”." } };
+  return { known: true, gateways: { value: String(sum.gateways), sub: view.map((g) => g.name).join(" · ") },
+    nodes: { value: String(sum.nodes), sub: `named by inference from a key prefix · ${sum.prefixes} more ${sum.prefixes === 1 ? "prefix names" : "prefixes name"} no single node` } };
+}
+/** Under the map: how much of what was heard could be drawn, and why not the rest. */
+export function drawnText(view: GatewayHears[], places: Placed): string {
+  const drawn = heardSummary(view).drawn;
+  if (places.read === "failed") return "Where the nodes are could not be read, so nothing is drawn. Nobody is said to share no position; the lists under the map are complete.";
+  const cut = places.read === "partial" ? " The list of nodes was not read to its end, so some that have a position may be missing from the map." : "";
+  if (!drawn) return `No link can be drawn: it takes a gateway and a named node that both share a position. What was heard is listed under the map.${cut}`;
+  return `${drawn} ${drawn === 1 ? "link is" : "links are"} drawn: a gateway and a node named for a prefix, both sharing a position.${cut}`;
+}
 
 // ---- A node's reach ----------------------------------------------------------
 
 export type AdvertReach = Window & { radiosAsked: number; totalNodes: number; truncated: boolean; nodes: { node: Ref; radios: number; adverts: number; hopsMin: number | null; lastHeardAt: string }[] };
-export type ReachRow = { id: string; key: string; name: string; gateways: string; adverts: number; hops: string; lastHeardAt: string; placed: boolean };
+export type ReachRow = { id: string; key: string; name: string; gateways: string; adverts: number; hops: string; lastHeardAt: string; placed: boolean;
+  /** Why it is not on the map; "" when it is. */
+  where: string };
 /** Fewest hops in words. `null` is "no copy said", never 0, which is heard directly. */
 export const fewestHops = (hops: number | null | undefined) => (hops === null || hops === undefined ? "not recorded" : hops === 0 ? "direct" : plural(hops, "hop"));
 /** The nodes whose announcements were recorded, as the service orders them. A node the events list does not hold is listed and cannot be placed. */
 export function reachRows(answer: AdvertReach, places: Placed): ReachRow[] {
   return answer.nodes.map((n) => ({
-    id: n.node.id.toLowerCase(), key: nodeKey(n.node.id), name: n.node.name || `Node ${nodeKey(n.node.id).slice(0, 8)}`,
+    id: n.node.id.toLowerCase(), key: nodeKey(n.node.id), name: nodeName(n.node.name, places, n.node.id), where: unplaced(places, n.node.id),
     gateways: answer.radiosAsked > 1 ? `${n.radios} of ${answer.radiosAsked} gateways` : plural(n.radios, "gateway"), adverts: n.adverts, hops: fewestHops(n.hopsMin), lastHeardAt: n.lastHeardAt, placed: !!where(places, n.node.id),
   }));
 }
+/** The hours the table and "Nodes announced" cover: the announcements answer has its own window, which the service may have shortened. */
+export function advertWindowText(answer: Window): string {
+  const text = windowText(answer);
+  return /^(The service|No whole)/.test(text) ? `The table and “Nodes announced”: ${text}` : `The table and “Nodes announced” cover ${text}`;
+}
+/** Under "Nodes announced". */
+export const announcedSub = (answer: Window) => (answer.windowShortened ? "nodes whose announcements a gateway recorded, over fewer hours than asked" : "nodes whose announcements a gateway recorded");
 export function reachCount(answer: AdvertReach): string {
   const n = answer.nodes.length;
   if (!n) return "No node's announcement is on record for these hours. That is what the gateways recorded, not proof that none was in reach.";
@@ -239,12 +314,17 @@ export type ReachView = {
  * are not named are not said to be out of reach either.
  */
 export function reachOfView(answer: ReachOf, places: Placed): ReachView {
-  const id = answer.node.id.toLowerCase(), name = answer.node.name || places.get(id)?.name || `Node ${nodeKey(id).slice(0, 8)}`, at = where(places, id);
-  const gateways = answer.radios.map((r) => ({ id: r.radio.id.toLowerCase(), name: r.radio.name || "A gateway without a name", at: where(places, r.radio.id), adverts: r.adverts, hops: hopsRange(r.hopsMin, r.hopsMedian, r.hopsMax), direct: r.hopsMin === 0, lastHeardAt: r.lastHeardAt }));
+  const id = answer.node.id.toLowerCase(), name = nodeName(answer.node.name, places, id), at = where(places, id);
+  const gateways = answer.radios.map((r) => ({ id: r.radio.id.toLowerCase(), name: gatewayName(r.radio.name), at: where(places, r.radio.id), adverts: r.adverts, hops: hopsRange(r.hopsMin, r.hopsMedian, r.hopsMax), direct: r.hopsMin === 0, lastHeardAt: r.lastHeardAt }));
   const lines: string[] = [];
   const others = answer.radiosAsked - gateways.length;
   let title: string;
-  if (!gateways.length) {
+  // Capped figures can be short of the truth, so an empty list under a cap is not a finding about these hours.
+  const capped = "Only its newest 2,000 announcements were counted, so this may be short of the truth: a gateway that recorded only earlier ones is not listed.";
+  if (!gateways.length && answer.advertsCapped) {
+    title = "No gateway is listed for the announcements that were counted";
+    lines.push(`${capped} A gateway that is not listed may also be out of reach, may not have been listening, or the node may not have announced while it was.`);
+  } else if (!gateways.length) {
     title = "No gateway recorded its announcements in these hours";
     lines.push("That is not proof it is out of reach: it may not have announced, or no gateway was listening when it did.");
   } else {
@@ -252,9 +332,9 @@ export function reachOfView(answer: ReachOf, places: Placed): ReachView {
     if (others > 0) lines.push(`${plural(others, "other gateway")} ${others === 1 ? "has" : "have"} none on record. That can mean out of reach, not listening then, or an announcement that never came: the record does not say which.`);
   }
   lines.push("This is the node being heard. It says nothing of whether a gateway's own transmissions reach the node.");
-  if (answer.advertsCapped) lines.push("Only its newest 2,000 announcements were counted.");
-  if (!at) lines.push("It shares no position (or its report has expired), so it is not on the map.");
-  else if (gateways.some((g) => !g.at)) lines.push("A gateway that shares no position is listed here and not drawn.");
+  if (answer.advertsCapped && gateways.length) lines.push(capped);
+  if (!at) lines.push(`Not on the map: it ${unplaced(places, id)}.`);
+  else if (gateways.some((g) => !g.at)) lines.push("A gateway that cannot be placed is listed here and not drawn.");
   return { id, name, at, title, lines, gateways };
 }
 
@@ -280,7 +360,7 @@ export function mapFeatures(view: GatewayHears[], others: { id: string; name: st
     for (const n of g.nodes) {
       if (!n.at) continue;
       lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: [n.at, g.at] }, properties: {
-        id: `hears:${g.id}:${n.id}`, kind: "hears", gateway: g.id, node: n.id, label: `${g.name} hears ${n.name}`, description: `${plural(n.packets, "packet")}${n.signal ? `, ${n.signal}` : ""}`,
+        id: `hears:${g.id}:${n.id}`, kind: "hears", gateway: g.id, node: n.id, label: `${g.name} hears ${n.name}`, description: `${plural(n.packets, "packet")}${n.signal ? `, ${n.signal}` : ""}. The node is named by inference from a key prefix.`,
         tone: strengthTone[n.strength], weight: linkWeight(n.packets, busiest), opacity: dim ? 0.2 : 0.85, z: 3 } });
       if (!points.has(n.id)) points.set(n.id, { type: "Feature", geometry: { type: "Point", coordinates: n.at }, properties: { id: `node:${n.id}`, kind: "node", node: n.id, label: n.name, shortLabel: n.name.replace(/^SIERRA /, ""), description: "Heard directly by a gateway.", radius: 6, z: 5, focus: true } });
     }

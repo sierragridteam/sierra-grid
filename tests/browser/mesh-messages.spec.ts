@@ -16,7 +16,7 @@ test("the conversation is a channel at a time, newest first, and every message l
   await expect(page.locator(".grid-sidebar a[aria-current='page']")).toHaveText("Mesh");
   await expect(page.locator("#trail a")).toHaveText("Mesh network");
   // Heard channels first (the newest message's leading), then the published channels with nothing.
-  await expect(page.locator(".channel__name")).toHaveText([/^Public\s*6 messages$/, /^#sierrahwy4\s*2 messages$/, "#fire", "#motherlode", "#sierras"]);
+  await expect(page.locator(".channel__name")).toHaveText([/^Public\s*6 messages$/, /^#sierrahwy4\s*2 messages$/]);
   await expect(page.locator("#message-count")).toHaveText(/^8 messages: every one the gateways recorded since .+ PT$/);
   const first = page.locator(".message").first();
   await expect(first.locator(".message__sender")).toContainText("Tester 1");
@@ -37,9 +37,13 @@ test("the conversation is a channel at a time, newest first, and every message l
   // Nothing calls a gateway's absence a miss.
   await expect(page.locator(".messages-main")).not.toContainText(/missed|did not hear|not delivered/i);
   // An empty channel is what the gateways recorded, and never "silent".
-  const fire = page.locator(".channel--empty").filter({ hasText: "#fire" });
-  await expect(fire).toContainText(/Nothing heard on #fire since .+ PT\./);
-  await expect(fire).toContainText("It is not proof that nobody used the channel.");
+  // The channels with nothing are one statement after the conversation, not a heading and a paragraph each.
+  const none = page.locator(".channels-empty");
+  await expect(none).toHaveCount(1);
+  await expect(none).toContainText(/Nothing recorded on #fire, #motherlode and #sierras since .+ PT\./);
+  await expect(none).toContainText("Which gateways were listening before the last day is not shown here. It is not proof that nobody used these channels.");
+  expect(await none.evaluate((e) => !!(e.compareDocumentPosition([...document.querySelectorAll(".channel")].at(-1)!) & Node.DOCUMENT_POSITION_PRECEDING)), "after the channels with messages").toBe(true);
+  await expect(page.locator(".channel")).toHaveCount(2);
   await expect(page.locator("#content")).not.toContainText(/silent/i);
   await expect(page.locator("#message-gateways")).toHaveText("2 gateways reporting: TEST Ridge Gtwy and TEST Harbor Gtwy.");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -57,7 +61,7 @@ test("a stranger's text and name are text: no element, no link, nothing runs", a
   const hostile = page.locator(".message").filter({ hasText: "onerror" });
   await expect(hostile.locator(".message__text")).toHaveText(HOSTILE_TEXT);
   await expect(hostile.locator(".message__sender")).toContainText("<b>Tester</b> 3");
-  await expect(page.locator(".message__text *, .message__sender :not(.sr-only)")).toHaveCount(0);
+  await expect(page.locator(".message__text *, .message__sender bdi *, .message__sender > :not(.sr-only, bdi)")).toHaveCount(0);
   await expect(page.locator(".messages-main img, .messages-main b")).toHaveCount(0);
   // The only link in a message is the page's own, to its packet: a URL someone typed is not one.
   expect(await page.locator(".message a").evaluateAll((links) => links.filter((a) => !a.classList.contains("message__packet")).length)).toBe(0);
@@ -75,9 +79,9 @@ test("the channel filter is in the address, and an empty channel says less when 
   await expect(page.locator("#message-count")).toHaveText(/^2 messages on #sierrahwy4: every one/);
   // A gateway that is down is unknown: the empty channel is only what the others recorded.
   await page.goto("/mesh/messages/?channel=%23fire"); await ready(page);
-  const empty = page.locator(".channel--empty");
-  await expect(empty).toContainText(/Nothing heard on #fire since .+ PT\./);
-  await expect(empty).toContainText("1 gateway was not reporting for some or all of that time. What it would have heard is unknown, so this is only what the others recorded.");
+  const empty = page.locator(".channels-empty");
+  await expect(empty).toContainText(/Nothing recorded on #fire since .+ PT\./);
+  await expect(empty).toContainText("1 gateway is not reporting now, and what it would have heard is unknown. Which gateways were listening before the last day is not shown here. This is only what was recorded.");
   await expect(empty).not.toContainText("not proof that nobody");
   await expect(page.locator("#message-gateways")).toContainText("1 other not reporting now: what it hears is unknown.");
   await expect(empty.getByRole("link", { name: "Show every channel" })).toBeVisible();
@@ -96,22 +100,22 @@ test("a read that failed or a record that is behind concludes nothing about any 
   await expect(page.locator("#message-count")).toHaveText("The messages could not be read.");
   await expect(page.locator(".messages-main")).toContainText("Nothing here says what was or was not said on any channel.");
   await expect(page.locator(".channel")).toHaveCount(0);
-  await expect(page.locator("#content")).not.toContainText(/Nothing heard|Nothing listed|No message/);
+  await expect(page.locator("#content")).not.toContainText(/Nothing heard|Nothing recorded|Nothing listed|No message/);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   // The gateways stopped sending three hours ago and the list is empty: not "nothing heard".
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { messages: (route) => json(route, messagesAnswer([])), delivery: (route) => json(route, deliveryAnswer({ lastReceivedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() })) });
   await page.goto("/mesh/messages/"); await ready(page);
   await expect(page.locator(".messages-warning")).toContainText(/No gateway radio has sent a record since .+ PT\. Messages sent after that are not here; that does not mean the channels were quiet\./);
-  await expect(page.locator(".channel--empty")).toHaveCount(CHANNELS.length);
-  await expect(page.locator(".channel--empty").first()).toContainText("The gateways' record is not current, so an empty channel here does not mean nothing was sent.");
-  await expect(page.locator(".messages-main")).not.toContainText(/Nothing heard on/);
+  await expect(page.locator(".channels-empty")).toContainText(`Nothing listed on ${CHANNELS.slice(0, -1).join(", ")} and ${CHANNELS.at(-1)}.`);
+  await expect(page.locator(".channels-empty")).toContainText("The gateways' record is not current, so an empty channel here does not mean nothing was sent.");
+  await expect(page.locator(".messages-main")).not.toContainText(/Nothing (heard|recorded) on/);
   // Which gateways are reporting could not be read: the same.
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { messages: (route) => json(route, messagesAnswer([])), delivery: (route) => broken(route) });
   await page.goto("/mesh/messages/"); await ready(page);
-  await expect(page.locator(".channel--empty").first()).toContainText("could not be checked");
-  await expect(page.locator(".messages-main")).not.toContainText(/Nothing heard on/);
+  await expect(page.locator(".channels-empty")).toContainText("could not be checked");
+  await expect(page.locator(".messages-main")).not.toContainText(/Nothing (heard|recorded) on/);
   // The service publishes no channel: said as that.
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { messages: (route) => json(route, messagesAnswer([], { channels: [] })) });
@@ -186,4 +190,77 @@ test("the Mesh section leads with messages and the map, and no message is in wha
     expect(text).not.toContain("/mesh/messages");
     expect(text).not.toContain("/mesh/reach");
   }
+});
+
+test("the list stops asking when asking gets it nowhere: a cursor that does not advance, a page with nothing new", async ({ page }) => {
+  // The service names the same place to continue from every time.
+  let calls = 0;
+  await mockMesh(page, { messages: (route) => { calls++; return json(route, messagesAnswer(MESSAGES.slice(0, 3), { truncated: true, nextBefore: "same" })); } });
+  await page.goto("/mesh/messages/"); await ready(page);
+  await expect(page.locator(".messages-stuck")).toHaveText("The service gave the same place to continue from twice, so older messages were not read. This is not the whole record.", { timeout: 15000 });
+  await page.waitForTimeout(2500);
+  expect(calls, "the first page, then one older page").toBe(2);
+  // Not called complete, and an empty channel is not concluded from an unread record.
+  await expect(page.locator("#message-count")).toHaveText(/^The 3 newest messages/);
+  await expect(page.locator("#content")).not.toContainText(/That is every message|Nothing recorded on/);
+  // The cursor advances but every page holds only what is already listed: one look, then it is the reader's to ask.
+  await page.unrouteAll({ behavior: "ignoreErrors" }); calls = 0;
+  await mockMesh(page, { messages: (route) => { calls++; return json(route, messagesAnswer(MESSAGES.slice(0, 3), { truncated: true, nextBefore: "cursor-" + calls })); } });
+  await page.goto("/mesh/messages/"); await ready(page);
+  const further = page.getByRole("button", { name: "Keep looking further back" });
+  await expect(further).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(2500);
+  expect(calls).toBe(2);
+  await further.click();
+  await expect.poll(() => calls).toBe(3);
+  await page.waitForTimeout(1500);
+  expect(calls, "one request a press").toBe(3);
+  // Empty pages with more behind them: a bounded look, then the reader's.
+  await page.unrouteAll({ behavior: "ignoreErrors" }); calls = 0;
+  await mockMesh(page, { messages: (route) => { calls++; return json(route, messagesAnswer([], { truncated: true, nextBefore: "cursor-" + calls, scanLimited: true })); } });
+  await page.goto("/mesh/messages/"); await ready(page);
+  await page.waitForTimeout(3000);
+  expect(calls).toBeLessThanOrEqual(5);
+});
+
+test("a text of stacked marks or hundreds of lines stays a message: nothing scrolls sideways and no row is a column", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mark = String.fromCodePoint(0x0301), blank = String.fromCodePoint(0x3164);
+  const hostile = [
+    message(31, 5, { text: "Z" + mark.repeat(600), senderName: "Example One" }),
+    message(32, 6, { text: Array.from({ length: 499 }, () => "x").join("\n"), senderName: "Example Two" }),
+    message(33, 7, { text: "W".repeat(900), senderName: "M".repeat(200) }),
+    message(34, 8, { text: "An invented message with a blank name.", senderName: blank + blank }),
+  ];
+  await mockMesh(page, { messages: (route) => json(route, messagesAnswer(hostile, { channels: ["Public"] })) });
+  await page.goto("/mesh/messages/"); await ready(page);
+  await expect(page.locator(".message")).toHaveCount(4);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  const heights = await page.locator(".message").evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)));
+  // Stacked marks and one-letter lines take a few lines each; 900 letters wrap to the lines they need and no more.
+  expect(heights[0], "stacked marks").toBeLessThan(200);
+  expect(heights[1], "499 lines").toBeLessThan(700);
+  expect(heights[2], "900 letters, cut to a message's length").toBeLessThan(700);
+  const overflow = await page.locator(".message__text").first().evaluate((e) => { const r = e.getBoundingClientRect(), p = e.closest(".message")!.getBoundingClientRect(); return [Math.round(r.right - p.right), getComputedStyle(e).overflowX]; });
+  expect(overflow[0]).toBeLessThanOrEqual(0);
+  expect(["clip", "hidden"]).toContain(overflow[1]);
+  expect(await page.locator(".message__text").nth(1).evaluate((e) => e.textContent)).toMatch(/^x\nx\nx\nx\nx\nx( x)+ ?…$/);
+  // A name of characters that draw nothing is no name.
+  await expect(page.locator(".message").nth(3).locator(".message__sender")).toHaveText("Name as typed: No name given");
+});
+
+test("a right-to-left name cannot reorder the text beside it on Packets heard", async ({ page }) => {
+  await mockMesh(page);
+  const rtl = String.fromCodePoint(0x05d0, 0x05d1, 0x05d2);
+  const at = new Date(Date.now() - 60_000).toISOString();
+  const packet = { hash: "00000000000000b7", firstHeardAt: at, kind: "CHANNEL_TEXT", route: "FLOOD", receivers: 1, maxHops: 2, firstHops: 2, copiesCapped: false, check: null, sender: null, message: { channel: "Public", text: "123 invented text", senderName: rtl, sentAt: at, corroboratedBy: 1 } };
+  await page.route((url) => url.pathname === "/api/v1/mesh/packets", (route) => json(route, { from: new Date(Date.now() - 7 * 86_400_000).toISOString(), to: new Date().toISOString(), keptSince: null, packets: [packet], nextBefore: "", truncated: false, scanLimited: false, scope: { kind: "ALL", radiusKm: null } }));
+  await page.goto("/mesh/packets/"); await ready(page);
+  const said = page.locator(".packet-row__said").first();
+  await expect(said).toBeVisible();
+  expect(await said.locator("bdi.packet-row__sender").evaluate((e) => getComputedStyle(e).unicodeBidi)).toBe("isolate");
+  expect(await said.locator("bdi.packet-row__text").evaluate((e) => getComputedStyle(e).unicodeBidi)).toBe("isolate");
+  // The name is drawn before the text, whatever its direction.
+  const order = await said.evaluate((e) => [e.querySelector(".packet-row__sender")!.getBoundingClientRect().left, e.querySelector(".packet-row__text")!.getBoundingClientRect().left]);
+  expect(order[0]).toBeLessThan(order[1]);
 });

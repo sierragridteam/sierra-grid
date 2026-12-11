@@ -225,7 +225,7 @@ export async function mount(ctx: Context) {
                   <span class="packet-row__hops" title=${`The most hops any recorded copy took: ${row.hopsFull}`}>${row.hops}<span class="sr-only">${/^up to/.test(row.hops) ? " hops" : ""}, </span></span>
                   ${heardBy ? html`<span class="packet-col--heard"><span class="packet-row__by">Heard by </span>${row.heard}</span>` : html`<span class="sr-only">heard by ${row.heard}</span>`}
                   <code class="packet-col--id"><span class="sr-only">, packet id </span>${p.hash}</code>
-                  ${said ? html`<span class="packet-row__said"><span class="sr-only">, on ${said.channel}, name as typed </span><span class="packet-row__sender">${said.sender}</span><span class="sr-only">: </span> ${said.text}</span>` : nothing}
+                  ${said ? html`<span class="packet-row__said"><span class="sr-only">, on ${said.channelName}, name as typed </span><bdi class="packet-row__sender">${said.sender}</bdi><span class="sr-only">: </span> <bdi class="packet-row__text">${said.text}</bdi></span>` : nothing}
                 </a></li>`;
               })}</ol>
             </div>` : nothing}
@@ -266,13 +266,13 @@ export async function mount(ctx: Context) {
 
       ${said ? html`<section class="report-section packet-said" aria-labelledby="packet-said">
         <h3 id="packet-said">The message</h3>
-        <p class="packet-said__text">${said.text}</p>
+        <p class="packet-said__text" dir="auto">${said.text}</p>
         ${propertyList({ label: "The message", items: [
-          { label: "Channel", value: said.channel },
+          { label: "Channel", value: said.channelName },
           { label: "Name as typed", value: html`${said.sender}<span class="packet-gloss">Whatever the sender typed into their radio. Nobody verifies it, and it proves nothing about who sent the message.</span>` },
           { label: "Wording", value: html`${said.wording}<span class="packet-gloss">How many gateways reported this text themselves. The radios that heard the packet, below, confirm that it was received, not what it says.</span>` },
         ] })}
-        <p class="meta">${moreLink(stateUrl({ ...changeView(state, "messages"), channel: said.channel, timeExplicit: false }), `The conversation on ${said.channel}`)}</p>
+        <p class="meta">${moreLink(stateUrl({ ...changeView(state, "messages"), channel: said.channel, timeExplicit: false }), `The conversation on ${said.channelName}`)}</p>
       </section>` : nothing}
 
       <section class="report-section" aria-labelledby="packet-paths">
