@@ -44,38 +44,96 @@ const dayAndMinute = (t: number) => `${dated.format(t)} PT`;
  * with it.
  */
 const UNSEEN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B\u200C\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]|\uDB40[\uDC00-\uDC7F]/g;
-/** Characters that are there and draw nothing: spaces of every kind, the Hangul fillers, the blank Braille cell. A name or a text made only of these is not one. */
-const BLANK = /[\s\p{Z}\u115F\u1160\u2800\u3164\uFFA0]/gu;
+/** Characters that are there and draw nothing by themselves: spaces of every kind, the Hangul fillers, the blank Braille cell, a joiner or a mark with nothing to join or mark. A name or a text made only of these is not one. */
+const BLANK = /[\s\p{Z}\p{M}\u115F\u1160\u200D\u2800\u3164\uFFA0]/gu;
 const drawsNothing = (text: string) => text.replace(BLANK, "") === "";
 /** A message is a radio packet: under two hundred bytes. Anything much longer is not one and is cut. */
 export const TEXT_MAX = 400, NAME_MAX = 64;
-/** A letter carries at most this many combining marks: more is a stack drawn over the lines around it, and a run of hundreds is one unbreakable word. */
-export const MARKS_MAX = 4;
+/**
+ * What one drawn character (a grapheme cluster) may hold. The marks allow the
+ * tallest real stacks (Tibetan, pointed and cantillated Hebrew, vowelled
+ * Arabic) and the code points the longest real emoji sequences (a family, a
+ * couple with skin tones). Past either the cluster keeps its start: hundreds
+ * of marks, or groups of marks joined by zero-width joiners, are a stack over
+ * the lines around and one unbreakable word.
+ */
+export const MARKS_MAX = 10, CLUSTER_MAX = 16;
 /** A message keeps this many lines; the rest of what was typed follows on the last one. A text of five hundred one-letter lines is not a column of the page. */
 export const LINES_MAX = 6;
-const MARKS = new RegExp(`(\\p{M}{${MARKS_MAX}})\\p{M}+`, "gu");
-const cut = (text: string, max: number) => { const chars = [...text]; return chars.length > max ? `${chars.slice(0, max).join("")}…` : text; };
+/** Put after a name the page cut, where only a string can be shown. A message's text carries its cut apart (`Tidy.cut`), so that it is never taken for something typed. */
+export const CUT_MARK = " [cut]";
+const ZWJ = "\u200D";
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const clusters = (text: string) => Array.from(graphemes.segment(text), (g) => g.segment);
+/** Each cluster within its allowance, and no joiner left with nothing on one side of it. */
+function bounded(text: string): { text: string; trimmed: boolean } {
+  let trimmed = false, out = "";
+  for (const cluster of clusters(text)) {
+    let points = [...cluster], marks = 0, keep = 0;
+    for (; keep < points.length && keep < CLUSTER_MAX; keep++) if (/\p{M}/u.test(points[keep]) && ++marks > MARKS_MAX) break;
+    if (keep < points.length) { points = points.slice(0, keep); trimmed = true; }
+    while (points.at(-1) === ZWJ) points.pop();
+    while (points[0] === ZWJ) points.shift();
+    out += points.join("");
+  }
+  return { text: out, trimmed };
+}
+/** The start of a text, ended between two drawn characters: never inside an emoji sequence, a flag or a letter and its marks. */
+function cutTo(text: string, max: number): { text: string; cut: boolean } {
+  let out = "", count = 0;
+  for (const cluster of clusters(text)) {
+    const size = [...cluster].length;
+    if (count + size > max) return { text: out.trimEnd(), cut: true };
+    out += cluster; count += size;
+  }
+  return { text, cut: false };
+}
+/** A text as the page shows it, and what the page did to it beyond taking out what cannot be seen. */
+export type Tidy = {
+  text: string;
+  /** The page shows only the start. Said beside the text, apart from it. */
+  cut: boolean;
+  /** The page changed what a reader would have seen: stacked marks taken off, lines joined, or the end cut. Such a text is not "as typed". */
+  tidied: boolean;
+};
 /**
  * A message's text as the page may show it: what was typed, without the
- * characters nobody can see. Still a stranger's words: the view renders the
- * result as a text node, never as markup, and makes no link of anything in it.
+ * characters nobody can see, within a message's size. Still a stranger's
+ * words: the view renders the result as a text node, never as markup, and
+ * makes no link of anything in it.
  */
-export function plainText(value: unknown, max = TEXT_MAX): string {
-  if (typeof value !== "string") return "";
+export function tidyText(value: unknown, max = TEXT_MAX): Tidy {
+  if (typeof value !== "string") return { text: "", cut: false, tidied: false };
   const sound = typeof value.toWellFormed === "function" ? value.toWellFormed() : value;
-  const clean = sound.replace(UNSEEN, "").replace(MARKS, "$1").replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{2,}/g, "\n").trim();
-  if (drawsNothing(clean)) return "";
-  const lines = clean.split("\n");
-  return cut(lines.length > LINES_MAX ? [...lines.slice(0, LINES_MAX - 1), lines.slice(LINES_MAX - 1).join(" ")].join("\n") : clean, max);
+  const inBounds = bounded(sound.replace(UNSEEN, ""));
+  const clean = inBounds.text.replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{2,}/g, "\n").trim();
+  if (drawsNothing(clean)) return { text: "", cut: false, tidied: false };
+  const lines = clean.split("\n"), joined = lines.length > LINES_MAX;
+  const end = cutTo(joined ? [...lines.slice(0, LINES_MAX - 1), lines.slice(LINES_MAX - 1).join(" ")].join("\n") : clean, max);
+  return { text: end.text, cut: end.cut, tidied: inBounds.trimmed || joined || end.cut };
 }
+/** The same as a plain string, for where only a string can go: a cut is marked with `CUT_MARK`. */
+export function plainText(value: unknown, max = TEXT_MAX): string {
+  const tidy = tidyText(value, max);
+  return tidy.cut ? tidy.text + CUT_MARK : tidy.text;
+}
+/** What a message says of itself when the page changed it; "" when it is as typed. */
+export const tidyNote = (text: Tidy, nameChanged = false) =>
+  text.cut ? "This page shows only the start of the text: it is longer than a message can be."
+  : text.tidied ? "This page tidied the text (stacked marks removed or lines joined): it is not exactly as typed."
+  : nameChanged ? "This page shortened the name: it is not exactly as typed." : "";
 /**
  * A name on one line: a sender's, a node's, a gateway's, a channel's. All of
  * them are typed by somebody into a radio, so all get the same guard, and one
  * that draws nothing is no name ("").
  */
 export function nameText(value: unknown, max = NAME_MAX): string {
-  return cut(plainText(value, Infinity).replace(/\s+/g, " "), max);
+  const whole = tidyText(value, Infinity).text.replace(/\s+/g, " ");
+  const end = cutTo(whole, max);
+  return end.cut ? end.text + CUT_MARK : whole;
 }
+/** Whether the page changed a name a reader would have seen (cut it, or took stacked marks off). */
+export const nameChanged = (value: unknown, max = NAME_MAX) => { const t = tidyText(value, Infinity); return t.tidied || cutTo(t.text.replace(/\s+/g, " "), max).cut; };
 /** A sender's name on one line. `given` is false when nothing readable was typed. */
 export function senderWords(value: unknown): { name: string; given: boolean } {
   const name = nameText(value);
@@ -94,6 +152,10 @@ export type MessageView = {
   time: string; day: string;
   sender: string; senderGiven: boolean;
   text: string;
+  /** The page shows only the start of the text. */
+  textCut: boolean;
+  /** Said under the message when the page changed its text or name; "" when both are as typed. */
+  tidied: string;
   /** How far the first copy came: "6 hops", "Direct". */
   hops: string;
   /** Which gateways have a copy, each with its own hops. */
@@ -104,7 +166,7 @@ export type MessageView = {
   clock: string;
 };
 export function messageView(m: Message): MessageView {
-  const sender = senderWords(m.senderName), text = plainText(m.text);
+  const sender = senderWords(m.senderName), text = tidyText(m.text);
   const each = m.receivers.map((r) => `${r.radio.name || "A gateway without a name"}${r.hops === null || r.hops === undefined ? "" : r.hops === 0 ? ", directly" : ` after ${plural(r.hops, "hop")}`}${r.late ? " (late)" : ""}`);
   // One gateway: its hops are the first copy's, already said. Several: each has its own.
   const heardBy = !each.length ? "No listed gateway's copy is given" : each.length === 1 ? `Heard by ${m.receivers[0].radio.name || "a gateway without a name"}${m.receivers[0].late ? " (late)" : ""}` : `Heard by ${each.length} gateways: ${each.join("; ")}`;
@@ -117,7 +179,7 @@ export function messageView(m: Message): MessageView {
     ? `The sender's radio dated it ${new Date(sent).getUTCFullYear() < 2025 ? "with a clock that was not set" : dayAndMinute(sent)}; the time shown is when it was heard.` : "";
   return {
     key: messageKey(m), hash: m.hash, at: m.firstHeardAt, time: packetClock(m.firstHeardAt), day: packetDay(m.firstHeardAt),
-    sender: sender.name, senderGiven: sender.given, text: text || "(no readable text)",
+    sender: sender.name, senderGiven: sender.given, text: text.text || "(no readable text)", textCut: text.cut, tidied: tidyNote(text, nameChanged(m.senderName)),
     hops: m.firstHops === null || m.firstHops === undefined ? "Not repeated" : hopsText(m.firstHops), heardBy, wording, clock,
   };
 }
@@ -125,10 +187,10 @@ export function messageView(m: Message): MessageView {
 /** What a packet carries of a message, on the packet routes: the same text, name and count, without the receivers. */
 export type PacketMessage = { channel: string; text: string; senderName: string; sentAt: string; corroboratedBy: number };
 /** A packet's message as the packet list and the open packet show it. Nothing for a packet that has none. */
-export function packetMessage(message: PacketMessage | null | undefined): { channel: string; channelName: string; sender: string; senderGiven: boolean; text: string; wording: string } | undefined {
+export function packetMessage(message: PacketMessage | null | undefined): { channel: string; channelName: string; sender: string; senderGiven: boolean; text: string; textCut: boolean; tidied: string; wording: string } | undefined {
   if (!message) return undefined;
-  const sender = senderWords(message.senderName), n = message.corroboratedBy;
-  return { channel: message.channel, channelName: nameText(message.channel, CHANNEL_MAX) || "a channel without a name", sender: sender.name, senderGiven: sender.given, text: plainText(message.text) || "(no readable text)",
+  const sender = senderWords(message.senderName), n = message.corroboratedBy, text = tidyText(message.text);
+  return { channel: message.channel, channelName: nameText(message.channel, CHANNEL_MAX) || "a channel without a name", sender: sender.name, senderGiven: sender.given, textCut: text.cut, tidied: tidyNote(text, nameChanged(message.senderName)), text: text.text || "(no readable text)",
     wording: n >= 2 ? `Same text reported by ${n} gateways` : n === 1 ? "Text reported by one gateway" : "No listed gateway reported this text itself" };
 }
 
@@ -248,7 +310,9 @@ export function recordWarning(rep: Reporting, about: "messages" | "reach" = "mes
 
 /** Said once on the page: what is listed, whose words these are, and what is never here. */
 export const ABOUT = "Text messages SIERRA's gateway radios heard on the public channels, newest first. A name is whatever the sender typed into their radio: nobody verifies it, and it proves nothing about who sent a message.";
-export const NAMES_NOTE = "Names and text are shown as typed. A name is not verified.";
+export const NAMES_NOTE = "Names and text are shown as typed, unless a message says this page shortened or tidied it. A name is not verified.";
+/** Beside a text the page cut: visible words, and the rest for a screen reader. */
+export const CUT_NOTE = { label: "cut here", more: ": the rest of this text is not shown" };
 export const HOW_TO_READ: { term: string; text: string }[] = [
   { term: "Hops", text: "How many repeaters passed the first copy on before a gateway heard it. “Direct” is none." },
   { term: "Heard by", text: "The gateways that recorded a copy of the packet. A gateway that is not named may not have been listening; the packet's page says which were listening and have no copy." },

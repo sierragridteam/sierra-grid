@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ABOUT, CHANNEL_MAX, STUCK, olderStep, CLOCK_SKEW_MS, HOW_TO_READ, LINES_MAX, MARKS_MAX, NAME_MAX, NO_CHANNELS, TEXT_MAX, channelEmpty, channelsEmpty, nameText, gatewayLine, groupByChannel, isChannelName, listCount, listEnd,
+  ABOUT, CHANNEL_MAX, CLUSTER_MAX, CUT_MARK, CUT_NOTE, NAMES_NOTE, STUCK, tidyText, olderStep, CLOCK_SKEW_MS, HOW_TO_READ, LINES_MAX, MARKS_MAX, NAME_MAX, NO_CHANNELS, TEXT_MAX, channelEmpty, channelsEmpty, nameText, gatewayLine, groupByChannel, isChannelName, listCount, listEnd,
   messageKey, messageView, packetMessage, plainText, recordWarning, senderWords,
 } from "../src/lib/mesh-messages.ts";
 import { reporting } from "../src/lib/mesh-packets.ts";
@@ -34,15 +34,17 @@ test("text is what was typed without the characters nobody can see", () => {
   assert.equal(plainText(null), "");
   assert.equal(plainText(42), "");
   const long = plainText("x".repeat(TEXT_MAX + 50));
-  assert.equal([...long].length, TEXT_MAX + 1);
-  assert.ok(long.endsWith("…"));
+  assert.equal(long, "x".repeat(TEXT_MAX) + CUT_MARK);
+  // The cut is told apart from the text: a typed "…" is not one.
+  assert.deepEqual(tidyText("x".repeat(TEXT_MAX + 50)), { text: "x".repeat(TEXT_MAX), cut: true, tidied: true });
+  assert.deepEqual(tidyText("and then…"), { text: "and then…", cut: false, tidied: false });
 });
 
 test("a sender's name is one line, cut to length, and its absence is said", () => {
   assert.deepEqual(senderWords(" Example\n Sender "), { name: "Example Sender", given: true });
   assert.deepEqual(senderWords(cp(0x202e) + cp(0x200b)), { name: "No name given", given: false });
   assert.deepEqual(senderWords(""), { name: "No name given", given: false });
-  assert.equal([...senderWords("n".repeat(200)).name].length, NAME_MAX + 1);
+  assert.equal(senderWords("n".repeat(200)).name, "n".repeat(NAME_MAX) + CUT_MARK);
 });
 
 test("a channel in an address has to look like one", () => {
@@ -153,7 +155,7 @@ test("a text cannot be taller or wider than a message: marks on a letter and lin
   // Five hundred one-letter lines keep the first lines; the rest follows on the last one, up to a message's length.
   const tall = plainText(Array.from({ length: 499 }, () => "x").join("\n"));
   assert.equal(tall.split("\n").length, LINES_MAX);
-  assert.equal([...tall].length, TEXT_MAX + 1);
+  assert.ok([...tall].length <= TEXT_MAX + CUT_MARK.length && tall.endsWith(CUT_MARK));
   assert.equal(plainText(Array.from({ length: 9 }, (_, i) => `l${i}`).join("\n")), "l0\nl1\nl2\nl3\nl4\nl5 l6 l7 l8");
   assert.equal(plainText("one\n\n\ntwo"), "one\ntwo");
 });
@@ -165,7 +167,7 @@ test("a name that draws nothing is no name", () => {
   }
   // A filler inside a real name does not make the name blank.
   assert.equal(senderWords(`Example${cp(0x3164)}Sender`).given, true);
-  assert.equal(nameText("x".repeat(100), CHANNEL_MAX), "x".repeat(CHANNEL_MAX) + "…");
+  assert.equal(nameText("x".repeat(100), CHANNEL_MAX), "x".repeat(CHANNEL_MAX) + CUT_MARK);
 });
 
 test("the record's warning is about messages, and there is none while records arrive", () => {
@@ -189,7 +191,7 @@ test("a packet's message is worded as the conversation words it, and a packet wi
   assert.equal(packetMessage(null), undefined);
   assert.equal(packetMessage(undefined), undefined);
   const said = packetMessage({ channel: "Public", text: `Hello${cp(0x202e)} there`, senderName: "", sentAt: "", corroboratedBy: 2 });
-  assert.deepEqual(said, { channel: "Public", channelName: "Public", sender: "No name given", senderGiven: false, text: "Hello there", wording: "Same text reported by 2 gateways" });
+  assert.deepEqual(said, { channel: "Public", channelName: "Public", sender: "No name given", senderGiven: false, textCut: false, tidied: "", text: "Hello there", wording: "Same text reported by 2 gateways" });
 });
 
 test("what is said once: names are unverified, and what is never here", () => {
@@ -210,4 +212,78 @@ test("the list never asks for an older page that cannot get it anywhere", () => 
   assert.deepEqual(olderStep(["a"], ["a", "b"], "c1", { truncated: true, nextBefore: "c2" }), { next: "c2", stalled: false, stuck: false });
   assert.deepEqual(olderStep(["a"], ["b"], "c1", { truncated: false, nextBefore: "ignored" }), { next: "", stalled: false, stuck: false });
   assert.match(STUCK, /older messages were not read\. This is not the whole record\./);
+});
+
+test("one drawn character is bounded whole: joiners between groups of marks do not get round it", () => {
+  const mark = cp(0x0301), zwj = cp(0x200d);
+  // Z, then 120 groups of four marks and a joiner: one cluster of 601 code points as typed.
+  const hostile = tidyText("Z" + (mark.repeat(4) + zwj).repeat(120) + " after");
+  const first = hostile.text.split(" ")[0];
+  assert.ok([...first].length <= CLUSTER_MAX, String([...first].length));
+  assert.ok([...first].filter((c) => /\p{M}/u.test(c)).length <= MARKS_MAX);
+  assert.equal(hostile.text.endsWith(" after"), true);
+  assert.equal(hostile.tidied, true);
+  assert.equal(first.endsWith(zwj), false);
+  assert.ok([...nameText("Z" + (mark.repeat(4) + zwj).repeat(120))].length <= CLUSTER_MAX);
+  // A chain of two hundred joined emoji is one cluster too.
+  const chain = tidyText(Array.from({ length: 200 }, () => cp(0x1f468)).join(zwj));
+  assert.ok([...chain.text].length <= CLUSTER_MAX);
+  assert.equal(chain.text.endsWith(zwj), false);
+});
+
+test("real writing keeps every mark: Tibetan, Thai, Vietnamese, Devanagari, Arabic, Hebrew, and emoji sequences", () => {
+  const real = {
+    // A Tibetan stack: a head letter, three subjoined letters, two vowel signs and two further marks.
+    tibetan: cp(0x0f66, 0x0f90, 0x0fb2, 0x0fb1, 0x0f74, 0x0f7e, 0x0f71, 0x0f83) + cp(0x0f0b) + cp(0x0f56, 0x0f66, 0x0f92, 0x0fb2, 0x0f74, 0x0f56, 0x0f66),
+    thai: cp(0x0e19, 0x0e49, 0x0e33, 0x0e17, 0x0e35, 0x0e48, 0x0e01, 0x0e47),
+    vietnamese: "Vie" + cp(0x0302, 0x0323) + "t Nam, tie" + cp(0x0302, 0x0301) + "ng Vie" + cp(0x0302, 0x0323) + "t",
+    devanagari: cp(0x0938, 0x094d, 0x0924, 0x094d, 0x0930, 0x0940, 0x0902) + cp(0x0915, 0x094d, 0x0937, 0x093f),
+    arabic: cp(0x0628, 0x0650, 0x0633, 0x0652, 0x0645, 0x0650, 0x0020, 0x0627, 0x0644, 0x0644, 0x0651, 0x064e, 0x0670, 0x0647, 0x0650),
+    hebrew: cp(0x05d1, 0x05bc, 0x05b0, 0x05e8, 0x05b5, 0x05d0, 0x05e9, 0x05c1, 0x05b4, 0x0596, 0x05d9, 0x05ea),
+    family: cp(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467, 0x200d, 0x1f466),
+    couple: cp(0x1f469, 0x1f3fd, 0x200d, 0x2764, 0xfe0f, 0x200d, 0x1f48b, 0x200d, 0x1f468, 0x1f3fb),
+    flag: cp(0x1f1e8, 0x1f1ed),
+    wave: cp(0x1f44b, 0x1f3fe),
+  };
+  for (const [name, text] of Object.entries(real)) {
+    assert.deepEqual(tidyText(text), { text, cut: false, tidied: false }, name);
+    assert.equal(nameText(text), text, name);
+  }
+});
+
+test("a cut falls between drawn characters: no half flag, no stripped skin tone, no joiner left hanging", () => {
+  const flag = cp(0x1f1e8, 0x1f1ed), wave = cp(0x1f44b, 0x1f3fe), family = cp(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467);
+  // Room for three code points: one flag (two), and not half of the next.
+  assert.deepEqual(tidyText(flag.repeat(5), 3), { text: flag, cut: true, tidied: true });
+  assert.deepEqual(tidyText("ab" + wave, 3), { text: "ab", cut: true, tidied: true });
+  assert.deepEqual(tidyText("a" + family + "b", 4), { text: "a", cut: true, tidied: true });
+  assert.equal(nameText("ab" + wave, 3), "ab" + CUT_MARK);
+  // What fits is not cut.
+  assert.deepEqual(tidyText("a" + family, 6), { text: "a" + family, cut: false, tidied: false });
+});
+
+test("a text or name with nothing left after neutralising is not given", () => {
+  for (const nothing of [cp(0x200d), cp(0x200d, 0x200d), cp(0x200d, 0x200b), cp(0x0301), cp(0xfe0f), ` ${cp(0x200d)} `]) {
+    assert.equal(tidyText(nothing).text, "", [...nothing].map((c) => c.codePointAt(0).toString(16)).join(" "));
+    assert.equal(nameText(nothing), "");
+    assert.deepEqual(senderWords(nothing), { name: "No name given", given: false });
+  }
+  assert.equal(messageView(message({ text: cp(0x200d) })).text, "(no readable text)");
+  // A joiner at either end of real text goes; one inside an emoji sequence stays.
+  assert.equal(plainText(`${cp(0x200d)}hello${cp(0x200d)}`), "hello");
+});
+
+test("a message the page changed says so and is not called as typed", () => {
+  assert.equal(messageView(message()).tidied, "");
+  assert.equal(messageView(message()).textCut, false);
+  const cutOne = messageView(message({ text: "x".repeat(TEXT_MAX + 1) }));
+  assert.deepEqual([cutOne.textCut, cutOne.tidied], [true, "This page shows only the start of the text: it is longer than a message can be."]);
+  assert.equal(cutOne.text.includes("…") || cutOne.text.includes(CUT_MARK), false);
+  const stacked = messageView(message({ text: "Z" + cp(0x0301).repeat(60) }));
+  assert.deepEqual([stacked.textCut, stacked.tidied], [false, "This page tidied the text (stacked marks removed or lines joined): it is not exactly as typed."]);
+  assert.match(messageView(message({ text: Array.from({ length: 12 }, () => "x").join("\n") })).tidied, /lines joined/);
+  assert.equal(messageView(message({ senderName: "n".repeat(200) })).tidied, "This page shortened the name: it is not exactly as typed.");
+  assert.equal(packetMessage({ channel: "Public", text: "x".repeat(TEXT_MAX + 1), senderName: "A", sentAt: "", corroboratedBy: 1 }).textCut, true);
+  assert.match(NAMES_NOTE, /shown as typed, unless a message says this page shortened or tidied it/);
+  assert.deepEqual(CUT_NOTE, { label: "cut here", more: ": the rest of this text is not shown" });
 });

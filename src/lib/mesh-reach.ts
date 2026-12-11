@@ -239,23 +239,38 @@ export function heardSummary(view: GatewayHears[]): { gateways: number; nodes: n
   return { gateways: view.length, nodes: nodes.size, prefixes: view.reduce((n, g) => n + g.prefixes.length, 0), drawn: view.reduce((n, g) => n + (g.at ? g.nodes.filter((x) => x.at).length : 0), 0) };
 }
 type Figure = { value: string; sub: string };
+/** What is known of the gateways' reporting: the record's state, and how many gateways are reporting now. */
+export type Listening = { state: Reporting["state"]; reporting: number };
 /**
- * The two figures about the gateways. With no gateway in the answer, "0" is a
- * finding only while the gateways are known to be reporting; when that could
- * not be read, or their record is behind or silent, it is "Not known".
+ * Why a zero would not be a finding; "" when it is one. Nothing recorded
+ * means something only when at least one gateway was reporting: not when that
+ * could not be read, when the record is behind or silent, or when the record
+ * is current and no listed gateway is reporting.
  */
-export function heardStats(view: GatewayHears[], stream: Reporting["state"]): { known: boolean; gateways: Figure; nodes: Figure } {
-  const sum = heardSummary(view);
-  if (!view.length && stream !== "current")
-    return { known: false, nodes: { value: "Not known", sub: "" },
-      gateways: { value: "Not known", sub: stream === "loading" ? "No gateway is in this answer. Checking whether the gateways are reporting…"
-        : stream === "unknown" ? "No gateway is in this answer, and whether any is reporting could not be read. That is not “none heard”."
-        : "No gateway is in this answer, and the gateways' record is not current. That is not “none heard”." } };
+export function zeroUnknown(l: Listening): string {
+  if (l.state === "loading") return "Checking whether the gateways are reporting…";
+  if (l.state === "unknown") return "whether any gateway is reporting could not be read. That is not “none heard”.";
+  if (l.state !== "current") return "the gateways' record is not current. That is not “none heard”.";
+  return l.reporting > 0 ? "" : "no gateway is reporting now. That is not “none heard”.";
+}
+const because = (lead: string, why: string) => (why.startsWith("Checking") ? `${lead}. ${why}` : `${lead}, and ${why}`);
+/** The two figures about the gateways. With no gateway in the answer, "0" is a finding only while a gateway is reporting. */
+export function heardStats(view: GatewayHears[], listening: Listening): { known: boolean; gateways: Figure; nodes: Figure } {
+  const sum = heardSummary(view), why = view.length ? "" : zeroUnknown(listening);
+  if (why) return { known: false, nodes: { value: "Not known", sub: "" }, gateways: { value: "Not known", sub: because("No gateway is in this answer", why) } };
   if (!view.length)
     return { known: true, nodes: { value: "—", sub: "" }, gateways: { value: "0", sub: "No gateway recorded a repeated packet in these hours. That is what was recorded, not “hears nobody”." } };
   return { known: true, gateways: { value: String(sum.gateways), sub: view.map((g) => g.name).join(" · ") },
     nodes: { value: String(sum.nodes), sub: `named by inference from a key prefix · ${sum.prefixes} more ${sum.prefixes === 1 ? "prefix names" : "prefixes name"} no single node` } };
 }
+/** "Nodes announced": the service's count, and for none the same rule as the gateways' zero. */
+export function announcedStat(answer: Window & { totalNodes: number }, listening: Listening): Figure & { known: boolean } {
+  const why = answer.totalNodes > 0 ? "" : zeroUnknown(listening);
+  if (why) return { known: false, value: "Not known", sub: because("No node's announcement is in this answer", why) };
+  return { known: true, value: String(answer.totalNodes), sub: announcedSub(answer) };
+}
+/** Over the page when the record cannot carry a "none": the record's own warning, or that no listed gateway is reporting. */
+export const NONE_REPORTING = "No gateway radio is reporting now. A gateway with nothing here is not a gateway that hears nobody, and a zero here would not be a finding.";
 /** Under the map: how much of what was heard could be drawn, and why not the rest. */
 export function drawnText(view: GatewayHears[], places: Placed): string {
   const drawn = heardSummary(view).drawn;
@@ -287,9 +302,9 @@ export function advertWindowText(answer: Window): string {
 }
 /** Under "Nodes announced". */
 export const announcedSub = (answer: Window) => (answer.windowShortened ? "nodes whose announcements a gateway recorded, over fewer hours than asked" : "nodes whose announcements a gateway recorded");
-export function reachCount(answer: AdvertReach): string {
+export function reachCount(answer: AdvertReach, known = true): string {
   const n = answer.nodes.length;
-  if (!n) return "No node's announcement is on record for these hours. That is what the gateways recorded, not proof that none was in reach.";
+  if (!n) return known ? "No node's announcement is on record for these hours. That is what the gateways recorded, not proof that none was in reach." : "No node's announcement is in this answer. Whether a gateway was listening is not known, so that is not “none announced”.";
   return answer.truncated || answer.totalNodes > n ? `The ${plural(n, "node")} heard most, of ${answer.totalNodes.toLocaleString("en-US")} whose announcements were recorded.` : `${plural(n, "node")} had an announcement recorded.`;
 }
 

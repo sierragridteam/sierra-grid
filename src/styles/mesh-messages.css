@@ -35,6 +35,8 @@
 /* A stranger's text never widens the page: it wraps anywhere, and what still will not fit (a glyph drawn outside its box) is clipped. */
 .message__body { display: grid; gap: 2px; min-width: 0; }
 .message__sender, .message__text { overflow: hidden; overflow: clip; }
+/* Where the page cut a text: a small label after it, never to be taken for something typed. */
+.text-cut { display: inline-block; margin-left: var(--space-2); padding: 0 var(--space-1); border: var(--border); border-radius: var(--radius-sm); color: var(--ink-secondary); font-family: var(--font-ui); font-size: var(--fs-label); font-weight: var(--fw-regular); letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; vertical-align: 0.1em; }
 .message__body > * { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .message__sender { font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--ink-secondary); }
 .message__sender.is-missing { font-weight: var(--fw-regular); font-style: italic; }
@@ -42,6 +44,7 @@
 .message__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); margin-top: var(--space-1); color: var(--ink-secondary); font-size: var(--fs-small); }
 .message__hops { color: var(--ink-strong); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 @media (max-width: 720px), (pointer: coarse) {
+  .message__packet, a.reach-pick, .channels-empty .link-more { min-width: 44px; }
   .message__packet, .messages-main .filter-reset, .channel .link-more, .channels-empty .link-more, .mesh-pages .link-more, .messages-aside .link-more { display: inline-flex; align-items: center; min-height: 44px; }
   .message__meta { row-gap: 0; }
 }
@@ -72,6 +75,8 @@
 /* A name typed into a radio can be one long word: it wraps wherever it must, in a title, a list or a cell. */
 .reach-layout, .reach-gateways, .reach-nodes { overflow-wrap: anywhere; }
 .reach-aside > *, .reach-gateway-cell > *, .reach-gateways__grid > * { min-width: 0; max-width: 100%; }
+/* A card's title is a name too: it wraps, and what will not fit its line is clipped, never the page's width. */
+.reach-aside :is(h2, h3), .reach-gateways :is(h2, h3), .reach-stats > * { min-width: 0; max-width: 100%; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }
 .reach-pick { min-width: 0; max-width: 100%; }
 .reach-pick bdi { min-width: 0; overflow-wrap: anywhere; }
 .reach-table th[scope="row"], .reach-table td { min-width: 0; max-width: 100%; white-space: normal; }

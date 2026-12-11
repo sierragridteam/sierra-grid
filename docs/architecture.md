@@ -120,9 +120,12 @@ newest message leading, then every published channel with nothing listed.
 
 - **A name and a text are a stranger's.** `plainText` and `senderWords` take
   out what cannot be seen (controls, direction overrides, zero-width and tag
-  characters) and cut to length; a letter keeps at most four combining marks,
-  a text six lines, and a name of characters that draw nothing is no name
-  (`nameText`, which node, gateway and channel names go through as well). The
+  characters) and bound what is left by drawn character (`Intl.Segmenter`):
+  a cluster keeps at most ten marks and sixteen code points, a text six lines,
+  and a cut falls between clusters. A cut text is marked beside it ("cut
+  here"), a cut name with `[cut]`, and a message the page changed says so
+  under it instead of passing as typed. What draws nothing is no name and no
+  text (`nameText`, which node, gateway and channel names go through too). The
   view binds the result as a text node, isolated in direction (`<bdi>`).
   Nothing in a message becomes markup or a link, and that names are unverified
   is said once above the list, not in every row.
@@ -166,9 +169,10 @@ mesh events list read without shapes.
   positions were read; `unplaced` says "shares no position" only of a node
   whose report was read and has none, and otherwise that the positions could
   not be read, that the list was cut short, or that the node has no report.
-- **A zero needs a current record.** With no gateway in the answer,
-  `heardStats` gives "0" only while the gateways are reporting; otherwise "Not
-  known", with the same warning the messages page carries.
+- **A zero needs a gateway that is reporting.** With nothing in the answer,
+  `heardStats` and `announcedStat` give "0" only while the record is current
+  and at least one gateway is reporting (`zeroUnknown`); otherwise "Not known"
+  with the reason, and a warning over the page.
 - **Layout.** The map and the chosen node's panel are the first screen; the
   gateways' cards follow in a grid. The card over the map is a label only.
 - **One way.** The page says, at the top and on each card, that this is what a

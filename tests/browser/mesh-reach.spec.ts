@@ -185,8 +185,10 @@ test("no gateway in the answer is not a zero when the gateways' record is behind
   await mockMesh(page, { heardFrom: (route) => json(route, empty()), delivery: (route) => broken(route) });
   await page.goto("/mesh/reach/"); await ready(page);
   const stats = page.locator(".reach-stats .stat");
-  await expect(stats.first()).toContainText(/Not known\s*No gateway is in this answer, and whether any is reporting could not be read\. That is not “none heard”\./);
+  await expect(stats.first()).toContainText(/Not known\s*No gateway is in this answer, and whether any gateway is reporting could not be read\. That is not “none heard”\./);
   await expect(stats.nth(1)).toContainText("Not known");
+  // Announcements were recorded: that count is the answer's.
+  await expect(stats.nth(2)).toContainText(/^\s*Nodes announced\s*6/);
   await expect(page.locator("#content")).not.toContainText(/No gateway recorded a repeated packet/);
   // The record stopped three hours ago: the warning the messages page carries, and the listed gateways as unknown.
   await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -201,6 +203,29 @@ test("no gateway in the answer is not a zero when the gateways' record is behind
   await page.goto("/mesh/reach/"); await ready(page);
   await expect(stats.first()).toContainText(/0\s*No gateway recorded a repeated packet in these hours\. That is what was recorded, not “hears nobody”\./);
   await expect(page.locator(".reach-warning")).toHaveCount(0);
+  // Nothing announced either: a zero while a gateway is reporting, and not otherwise.
+  const noAdverts = () => advertReachAnswer({ nodes: [], totalNodes: 0 });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await mockMesh(page, { heardFrom: (route) => json(route, empty()), advertReach: (route) => json(route, noAdverts()) });
+  await page.goto("/mesh/reach/"); await ready(page);
+  await expect(stats.nth(2)).toContainText(/^\s*Nodes announced\s*0\s*nodes whose announcements a gateway recorded/);
+  for (const delivery of [(route: import("@playwright/test").Route) => broken(route), (route: import("@playwright/test").Route) => json(route, deliveryAnswer({ lastReceivedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() }))]) {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await mockMesh(page, { heardFrom: (route) => json(route, empty()), advertReach: (route) => json(route, noAdverts()), delivery });
+    await page.goto("/mesh/reach/"); await ready(page);
+    await expect(stats.nth(2)).toContainText(/Not known\s*No node's announcement is in this answer, and /);
+    await expect(page.locator(".reach-nodes")).toContainText("that is not “none announced”");
+    await expect(page.locator(".reach-stats")).not.toContainText(/\b0\b/);
+  }
+  // The record is current and every listed gateway is quiet: no zero, and a warning that says why.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await mockMesh(page, { heardFrom: (route) => json(route, empty()), advertReach: (route) => json(route, noAdverts()), delivery: (route) => json(route, deliveryAnswer({ reporting: [], quiet: [ridge, harbor] })) });
+  await page.goto("/mesh/reach/"); await ready(page);
+  await expect(stats.first()).toContainText(/Not known\s*No gateway is in this answer, and no gateway is reporting now\. That is not “none heard”\./);
+  await expect(stats.nth(2)).toContainText(/Not known\s*No node's announcement is in this answer, and no gateway is reporting now/);
+  await expect(page.locator(".reach-stats")).not.toContainText(/\b0\b/);
+  await expect(page.locator(".reach-warning")).toContainText("No gateway radio is reporting now. A gateway with nothing here is not a gateway that hears nobody");
+  await expect(page.locator(".reach-absent li")).toHaveCount(2);
 });
 
 test("the announcements' own hours are said, a capped count is not a finding, and a cut-short list of positions is said as that", async ({ page }) => {
@@ -289,4 +314,32 @@ test("the card over the map is a label; the facts stay in the panel", async ({ p
   await expect(cardOver.locator(".mesh-card__title")).toHaveText("TEST Dogwood Rptr");
   await expect(cardOver.locator("ul, a, dl")).toHaveCount(0);
   await expect(page.locator("sierra-geo-map .reach-list")).toHaveCount(0);
+});
+
+test("a name of marks joined by joiners stays one bounded character, and a one-letter name is still 44 px to tap", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mark = String.fromCodePoint(0x0301), zwj = String.fromCodePoint(0x200d);
+  const stacked = { ...alder, name: "Z" + (mark.repeat(4) + zwj).repeat(120) }, short = { ...birch, name: "i" }, gateway = { ...ridge, name: "M" + (mark.repeat(4) + zwj).repeat(120) };
+  const swap = <T extends { id: string }>(node: T) => (node.id === alder.id ? stacked : node.id === birch.id ? short : node);
+  const heard = heardFromAnswer();
+  heard.radios[0].radio = gateway;
+  heard.radios[0].heardFrom = heard.radios[0].heardFrom.map((r) => (r.node ? { ...r, node: swap(r.node) } : r));
+  const adverts = advertReachAnswer();
+  await mockMesh(page, {
+    heardFrom: (route) => json(route, heard), advertReach: (route) => json(route, { ...adverts, nodes: adverts.nodes.map((n) => ({ ...n, node: swap(n.node) })) }),
+    reachOf: (route) => json(route, { ...reachOfAnswer(stacked), radios: reachOfAnswer(stacked).radios.map((r) => ({ ...r, radio: gateway })) }),
+  });
+  await page.goto(`/mesh/reach/?node=${keyOf(alder)}`); await ready(page);
+  await expect(page.locator(".reach-of__answer")).toBeVisible();
+  await expect(page.locator(".reach-gateway")).toHaveCount(2);
+  await expect(page.locator("#reach-rows tr")).toHaveCount(6);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  // The chosen node's card title is the bounded name, clipped to its card.
+  const title = page.locator(".reach-of").locator("h2, h3").first();
+  expect(await title.evaluate((e) => [...(e.textContent ?? "").trim()].length)).toBeLessThanOrEqual(16);
+  expect(["clip", "hidden"]).toContain(await title.evaluate((e) => getComputedStyle(e).overflowX));
+  // One letter is a link 44 px wide and high, in the table and under its gateway.
+  const links = await page.locator(".reach-pick").filter({ hasText: /^i$/ }).evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => [Math.round(r.width), Math.round(r.height)]));
+  expect(links.length).toBe(2);
+  for (const [w, h] of links) { expect(w).toBeGreaterThanOrEqual(44); expect(h).toBeGreaterThanOrEqual(44); }
 });

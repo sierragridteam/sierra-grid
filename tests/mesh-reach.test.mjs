@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ABOUT, INFERENCE, advertWindowText, announcedSub, RETRY_DEFAULT_S, RETRY_MAX_S, RETRY_MIN_S, RETRY_TRIES, absentGateways, answerWords, drawnText, fewestHops, heardFromView, heardStats, heardSummary, hopsRange, mapFeatures, namesNode, nodeKey, placeIndex,
+  ABOUT, INFERENCE, NONE_REPORTING, announcedStat, zeroUnknown, advertWindowText, announcedSub, RETRY_DEFAULT_S, RETRY_MAX_S, RETRY_MIN_S, RETRY_TRIES, absentGateways, answerWords, drawnText, fewestHops, heardFromView, heardStats, heardSummary, hopsRange, mapFeatures, namesNode, nodeKey, placeIndex,
   unplaced, reachCount, reachOfView, reachRows, readWithRetry, retryDelayMs, signalText, windowText,
 } from "../src/lib/mesh-reach.ts";
 
@@ -256,20 +256,36 @@ test("a position that could not be read is said as that, never as a node that sh
   assert.match(drawnText(heardFromView(answer, places), places), /^1 link is drawn/);
 });
 
-test("no gateway in the answer is a zero only while the gateways are known to be reporting", () => {
-  for (const stream of ["unknown", "behind", "silent", "loading"]) {
-    const s = heardStats([], stream);
-    assert.deepEqual([s.known, s.gateways.value, s.nodes.value], [false, "Not known", "Not known"], stream);
-    assert.doesNotMatch(JSON.stringify(s), /"0"|hears nobody"/);
+test("no gateway in the answer is a zero only while a gateway is reporting", () => {
+  const unknown = [["unknown", 0], ["behind", 0], ["silent", 0], ["loading", 0], ["current", 0]];
+  const none = { ...win, radiosAsked: 0, totalNodes: 0, truncated: false, nodes: [] };
+  for (const [state, reporting] of unknown) {
+    const s = heardStats([], { state, reporting });
+    assert.deepEqual([s.known, s.gateways.value, s.nodes.value], [false, "Not known", "Not known"], state);
+    // The announcements' count is under the same rule.
+    const a = announcedStat(none, { state, reporting });
+    assert.deepEqual([a.known, a.value], [false, "Not known"], state);
+    assert.doesNotMatch(JSON.stringify([s, a]), /"0"|hears nobody"/);
+    assert.notEqual(zeroUnknown({ state, reporting }), "");
   }
-  assert.match(heardStats([], "unknown").gateways.sub, /whether any is reporting could not be read\. That is not “none heard”\./);
-  assert.match(heardStats([], "behind").gateways.sub, /record is not current/);
-  const zero = heardStats([], "current");
+  assert.match(heardStats([], { state: "unknown", reporting: 0 }).gateways.sub, /^No gateway is in this answer, and whether any gateway is reporting could not be read\. That is not “none heard”\.$/);
+  assert.match(heardStats([], { state: "behind", reporting: 0 }).gateways.sub, /record is not current/);
+  // The record is current and every listed gateway is quiet: still no finding.
+  assert.match(heardStats([], { state: "current", reporting: 0 }).gateways.sub, /^No gateway is in this answer, and no gateway is reporting now\. That is not “none heard”\.$/);
+  assert.match(announcedStat(none, { state: "current", reporting: 0 }).sub, /^No node's announcement is in this answer, and no gateway is reporting now/);
+  assert.match(reachCount(none, false), /Whether a gateway was listening is not known, so that is not “none announced”\./);
+  assert.match(NONE_REPORTING, /a zero here would not be a finding/);
+  // A gateway is reporting: then a zero is what was recorded.
+  const on = { state: "current", reporting: 1 };
+  const zero = heardStats([], on);
   assert.deepEqual([zero.known, zero.gateways.value], [true, "0"]);
   assert.match(zero.gateways.sub, /not “hears nobody”/);
-  // With gateways in the answer the figures are what the answer holds, whatever the record's state.
+  assert.deepEqual(announcedStat(none, on), { known: true, value: "0", sub: "nodes whose announcements a gateway recorded" });
+  assert.equal(zeroUnknown(on), "");
+  // A count above zero is the answer's, whatever the record's state.
+  assert.deepEqual(announcedStat({ ...none, totalNodes: 7 }, { state: "behind", reporting: 0 }), { known: true, value: "7", sub: "nodes whose announcements a gateway recorded" });
   const view = heardFromView(heardFrom([radio(ridge, [row({ node: alder }), row({ prefix: "e1", candidates: 3 })])]), places);
-  const some = heardStats(view, "behind");
+  const some = heardStats(view, { state: "behind", reporting: 0 });
   assert.deepEqual([some.gateways.value, some.gateways.sub, some.nodes.value], ["1", "TEST Ridge Gtwy", "1"]);
   assert.match(some.nodes.sub, /named by inference from a key prefix · 1 more prefix names no single node/);
 });
@@ -292,11 +308,11 @@ test("a node's or gateway's name is a stranger's text too: one line, cut, withou
   const cp = (...codes) => String.fromCodePoint(...codes);
   const long = { id: id("d4"), name: "W".repeat(200) }, flipped = { id: id("d5"), name: `${cp(0x202e)}rtpR tseT` }, blank = { id: id("d6"), name: cp(0x3164, 0x3164) };
   const view = heardFromView(heardFrom([radio({ id: ridge.id, name: `${cp(0x202e)}M`.repeat(100) }, [row({ prefix: "d4d4", node: long }), row({ prefix: "d5d5", node: flipped }), row({ prefix: "d6d6", node: blank })])]), places);
-  assert.equal([...view[0].name].length, 65);
+  assert.equal(view[0].name, "M".repeat(64) + " [cut]");
   assert.doesNotMatch(view[0].name, new RegExp(cp(0x202e)));
-  assert.deepEqual(view[0].nodes.map((n) => n.name).sort(), ["Node d6d6d6d6", "W".repeat(64) + "…", "rtpR tseT"].sort());
+  assert.deepEqual(view[0].nodes.map((n) => n.name).sort(), ["Node d6d6d6d6", "W".repeat(64) + " [cut]", "rtpR tseT"].sort());
   const rows = reachRows({ ...win, radiosAsked: 1, totalNodes: 1, truncated: false, nodes: [{ node: long, radios: 1, adverts: 2, hopsMin: 0, lastHeardAt: win.to }] }, places);
-  assert.equal([...rows[0].name].length, 65);
+  assert.equal(rows[0].name, "W".repeat(64) + " [cut]");
   assert.equal(reachOfView({ ...win, node: flipped, adverts: 1, advertsCapped: false, radiosAsked: 1, radios: [] }, places).name, "rtpR tseT");
   assert.equal(absentGateways([], [blank], undefined)[0].name, "A gateway without a name");
 });

@@ -20,7 +20,7 @@ import { reporting, type Delivery, type Read } from "../mesh-packets";
 import { recordWarning } from "../mesh-messages";
 import { strengthTone } from "../mesh-fleet";
 import {
-  ABOUT, INFERENCE, absentGateways, advertWindowText, announcedSub, answerWords, drawnText, heardFromView, heardStats, mapFeatures, nodeKey, placeIndex, reachCount, reachOfView, reachRows, readWithRetry, windowText,
+  ABOUT, INFERENCE, NONE_REPORTING, absentGateways, advertWindowText, announcedStat, answerWords, drawnText, heardFromView, heardStats, mapFeatures, nodeKey, placeIndex, reachCount, reachOfView, reachRows, readWithRetry, windowText,
   type AdvertReach, type Answer, type GatewayHears, type HeardFrom, type Placed, type ReachOf, type ReachView,
 } from "../mesh-reach";
 
@@ -135,18 +135,20 @@ export async function mount(ctx: Context) {
     const { view, rows, reach } = derived(s);
     const rep = reporting(s.delivery, Date.now());
     const heardWords = answerWords(s.heard, "who each gateway hears"), advertWords = answerWords(s.adverts, "whose announcements were recorded");
-    const ready = s.heard.state === "ready", figures = heardStats(view, rep.state);
+    const listening = { state: rep.state, reporting: rep.radios.length };
+    const ready = s.heard.state === "ready", figures = heardStats(view, listening);
+    const announced = s.adverts.state === "ready" ? announcedStat(s.adverts.value, listening) : undefined;
     const absent = ready && s.delivery.state === "ready" ? absentGateways(view, s.delivery.value.receivers, rep.state === "current" ? rep.radios.map((r) => r.id) : undefined) : [];
     const dash = heardWords ? (s.heard.state === "loading" ? "…" : "Not known") : "";
-    const warning = recordWarning(rep, "reach");
+    const warning = recordWarning(rep, "reach") || (rep.state === "current" && !rep.radios.length ? NONE_REPORTING : "");
     const lost = s.places?.read === "failed";
     return html`
       ${pageHero({ kicker: "SIERRA mesh · gateway radios", title: "Who the gateways hear", lead: ABOUT, actions: meshPages(state, "reach") })}
-      ${warning ? html`<div class="messages-warning reach-warning">${callout(warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
+      ${warning ? html`<div class="messages-warning reach-warning">${callout(warning, { tone: "brass", title: rep.state === "current" ? "No gateway is reporting" : "The record is not current" })}</div>` : nothing}
       <div class="stats stats--compact reach-stats">
         ${stat({ label: "Gateways with a record", value: dash || figures.gateways.value, sub: dash ? heardWords!.text : figures.gateways.sub })}
         ${stat({ label: "Repeaters heard directly", value: dash || figures.nodes.value, sub: dash ? "" : figures.nodes.sub })}
-        ${stat({ label: "Nodes announced", value: advertWords ? (s.adverts.state === "loading" ? "…" : "Not known") : String((s.adverts as { value: AdvertReach }).value.totalNodes), sub: advertWords ? advertWords.text : announcedSub((s.adverts as { value: AdvertReach }).value) })}
+        ${stat({ label: "Nodes announced", value: announced ? announced.value : s.adverts.state === "loading" ? "…" : "Not known", sub: announced ? announced.sub : advertWords?.text ?? "" })}
       </div>
       <p class="meta reach-window" id="reach-window">${ready ? `Who hears whom: ${windowText((s.heard as { value: HeardFrom }).value)}` : ""}</p>
       <div class="columns columns--wide-narrow reach-layout">
@@ -177,7 +179,7 @@ export async function mount(ctx: Context) {
             html`<ul class="reach-list">${absent.map((a) => html`<li><strong><bdi>${a.name}</bdi></strong><span class="meta">${a.text}</span></li>`)}</ul>`) : nothing}
         </div>
       </section>` : nothing}
-      ${card({ variant: "panel", title: "Nodes whose announcements were heard", kicker: s.adverts.state === "ready" ? reachCount(s.adverts.value) : "Announcements", as: "section", class: "reach-nodes" },
+      ${card({ variant: "panel", title: "Nodes whose announcements were heard", kicker: s.adverts.state === "ready" ? reachCount(s.adverts.value, announced?.known ?? true) : "Announcements", as: "section", class: "reach-nodes" },
         advertWords ? html`<div role="status"><p class="meta">${advertWords.text}</p>${advertWords.retry ? html`<button type="button" class="btn btn--outline" @click=${() => void loadAdverts()}>Try again</button>` : nothing}</div>`
         : !rows.length ? html`<p class="meta" id="reach-adverts-window">${advertWindowText((s.adverts as { value: AdvertReach }).value)}</p>`
         : html`<p class="meta">An announcement names its node for certain. Choose one to see which gateways heard it. A node that is missing was not necessarily out of reach.</p>

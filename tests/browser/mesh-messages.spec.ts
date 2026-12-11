@@ -238,13 +238,23 @@ test("a text of stacked marks or hundreds of lines stays a message: nothing scro
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   const heights = await page.locator(".message").evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)));
   // Stacked marks and one-letter lines take a few lines each; 900 letters wrap to the lines they need and no more.
-  expect(heights[0], "stacked marks").toBeLessThan(200);
+  expect(heights[0], "stacked marks").toBeLessThan(260);
   expect(heights[1], "499 lines").toBeLessThan(700);
   expect(heights[2], "900 letters, cut to a message's length").toBeLessThan(700);
   const overflow = await page.locator(".message__text").first().evaluate((e) => { const r = e.getBoundingClientRect(), p = e.closest(".message")!.getBoundingClientRect(); return [Math.round(r.right - p.right), getComputedStyle(e).overflowX]; });
   expect(overflow[0]).toBeLessThanOrEqual(0);
   expect(["clip", "hidden"]).toContain(overflow[1]);
-  expect(await page.locator(".message__text").nth(1).evaluate((e) => e.textContent)).toMatch(/^x\nx\nx\nx\nx\nx( x)+ ?…$/);
+  expect(await page.locator(".message__text").nth(1).evaluate((e) => [...e.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!.textContent)).toMatch(/^x\nx\nx\nx\nx\nx( x)+$/);
+  // A cut is a label beside the text, with words for a screen reader, and the message says it is not as typed.
+  const cutRow = page.locator(".message").nth(1);
+  await expect(cutRow.locator(".text-cut")).toHaveText("cut here: the rest of this text is not shown");
+  await expect(cutRow.locator(".text-cut")).toBeVisible();
+  await expect(cutRow.locator(".message__tidied")).toHaveText("This page shows only the start of the text: it is longer than a message can be.");
+  await expect(page.locator(".message").first().locator(".message__tidied")).toHaveText("This page tidied the text (stacked marks removed or lines joined): it is not exactly as typed.");
+  await expect(page.locator(".message").first().locator(".text-cut")).toHaveCount(0);
+  await expect(page.locator(".message").nth(3).locator(".message__tidied")).toHaveCount(0);
+  await expect(page.locator(".messages-names")).toContainText("unless a message says this page shortened or tidied it");
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   // A name of characters that draw nothing is no name.
   await expect(page.locator(".message").nth(3).locator(".message__sender")).toHaveText("Name as typed: No name given");
 });
@@ -263,4 +273,35 @@ test("a right-to-left name cannot reorder the text beside it on Packets heard", 
   // The name is drawn before the text, whatever its direction.
   const order = await said.evaluate((e) => [e.querySelector(".packet-row__sender")!.getBoundingClientRect().left, e.querySelector(".packet-row__text")!.getBoundingClientRect().left]);
   expect(order[0]).toBeLessThan(order[1]);
+});
+
+test("marks joined by zero-width joiners are still one bounded character, and a lone joiner is no name", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mark = String.fromCodePoint(0x0301), zwj = String.fromCodePoint(0x200d);
+  const stack = "Z" + (mark.repeat(4) + zwj).repeat(120);
+  await mockMesh(page, { messages: (route) => json(route, messagesAnswer([message(41, 5, { text: stack, senderName: zwj }), message(42, 6, { text: zwj, senderName: stack })], { channels: ["Public"] })) });
+  await page.goto("/mesh/messages/"); await ready(page);
+  await expect(page.locator(".message")).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  const first = page.locator(".message").first();
+  expect((await first.locator(".message__text").evaluate((e) => [...(e.textContent ?? "")].length))).toBeLessThanOrEqual(16);
+  await expect(first.locator(".message__sender")).toHaveText("Name as typed: No name given");
+  await expect(first.locator(".message__tidied")).toContainText("tidied the text");
+  await expect(page.locator(".message").nth(1).locator(".message__text")).toHaveText("(no readable text)");
+  for (const h of await page.locator(".message").evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height))) expect(h).toBeLessThan(260);
+});
+
+test("an announcement's node link in the open packet is 44 px to tap, whatever the node is called", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await mockMesh(page);
+  const at = new Date(Date.now() - 60_000).toISOString();
+  const packet = { hash: "00000000000000d1", firstHeardAt: at, kind: "ADVERT", route: "FLOOD", receivers: 1, maxHops: 1, firstHops: 1, copiesCapped: false, check: null, sender: { id: "meshcore:" + "d4".repeat(32), name: "i", placeIds: [] }, message: null };
+  await page.route((url) => url.pathname === "/api/v1/mesh/packets", (route) => json(route, { from: new Date(Date.now() - 7 * 86_400_000).toISOString(), to: new Date().toISOString(), keptSince: null, packets: [packet], nextBefore: "", truncated: false, scanLimited: false, scope: { kind: "ALL", radiusKm: null } }));
+  await page.route((url) => url.pathname === `/api/v1/mesh/packets/${packet.hash}`, (route) => json(route, { packet, copies: [{ radio: ridge, heardAt: at, hops: 1, path: [], snr: 9, rssi: -80, late: false, timesHeard: 1 }], notHeard: [], unknown: [harbor], links: [] }));
+  await page.goto(`/mesh/packets/?packet=${packet.hash}&at=${encodeURIComponent(at)}`); await ready(page);
+  const link = page.locator("#packet-detail a.packet-announces");
+  await expect(link).toHaveText("i");
+  const box = await link.evaluate((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+  expect(box[0]).toBeGreaterThanOrEqual(44);
+  expect(box[1]).toBeGreaterThanOrEqual(44);
 });

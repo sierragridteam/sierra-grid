@@ -12,7 +12,7 @@ import { changeView, stateUrl, type State as UrlState } from "../state";
 import { fmt } from "../render";
 import { GRID_API_ORIGIN } from "../client";
 import { meshPages } from "../mesh-section";
-import { packetMessage } from "../mesh-messages";
+import { packetMessage, CUT_NOTE, nameText } from "../mesh-messages";
 import { navigate, urlState } from "@sierragridteam/design-system/lib/app";
 import { param } from "@sierragridteam/design-system/lib/url-state";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
@@ -225,7 +225,7 @@ export async function mount(ctx: Context) {
                   <span class="packet-row__hops" title=${`The most hops any recorded copy took: ${row.hopsFull}`}>${row.hops}<span class="sr-only">${/^up to/.test(row.hops) ? " hops" : ""}, </span></span>
                   ${heardBy ? html`<span class="packet-col--heard"><span class="packet-row__by">Heard by </span>${row.heard}</span>` : html`<span class="sr-only">heard by ${row.heard}</span>`}
                   <code class="packet-col--id"><span class="sr-only">, packet id </span>${p.hash}</code>
-                  ${said ? html`<span class="packet-row__said"><span class="sr-only">, on ${said.channelName}, name as typed </span><bdi class="packet-row__sender">${said.sender}</bdi><span class="sr-only">: </span> <bdi class="packet-row__text">${said.text}</bdi></span>` : nothing}
+                  ${said ? html`<span class="packet-row__said"><span class="sr-only">, on ${said.channelName}, name as typed </span><bdi class="packet-row__sender">${said.sender}</bdi><span class="sr-only">: </span> <bdi class="packet-row__text">${said.text}</bdi>${said.textCut ? html`<span class="text-cut">${CUT_NOTE.label}<span class="sr-only">${CUT_NOTE.more}</span></span>` : nothing}</span>` : nothing}
                 </a></li>`;
               })}</ol>
             </div>` : nothing}
@@ -266,7 +266,8 @@ export async function mount(ctx: Context) {
 
       ${said ? html`<section class="report-section packet-said" aria-labelledby="packet-said">
         <h3 id="packet-said">The message</h3>
-        <p class="packet-said__text" dir="auto">${said.text}</p>
+        <p class="packet-said__text" dir="auto">${said.text}${said.textCut ? html`<span class="text-cut" dir="ltr">${CUT_NOTE.label}<span class="sr-only">${CUT_NOTE.more}</span></span>` : nothing}</p>
+        ${said.tidied ? html`<p class="meta packet-said__tidied">${said.tidied}</p>` : nothing}
         ${propertyList({ label: "The message", items: [
           { label: "Channel", value: said.channelName },
           { label: "Name as typed", value: html`${said.sender}<span class="packet-gloss">Whatever the sender typed into their radio. Nobody verifies it, and it proves nothing about who sent the message.</span>` },
@@ -318,7 +319,7 @@ export async function mount(ctx: Context) {
           { label: "Kind", value: html`${words.label}<span class="packet-gloss">${words.gloss}</span>` },
           { label: "How it was sent", value: p.route === "FLOOD" ? html`Flooded<span class="packet-gloss">Every repeater that hears it passes it on once and adds itself to the path.</span>` : html`Not flooded<span class="packet-gloss">Heard without being passed on, so there are no hops to give.</span>` },
           ...(p.check ? [{ label: "Sent by", value: p.check.sender ? `${p.check.sender.name}, at ${packetClock(p.check.sentAt)} PT` : "A radio that is not listed" }]
-            : p.kind === "ADVERT" && p.sender ? [{ label: "Announces", value: html`<a href=${nodeReport(p.sender.id)}>${p.sender.name || "A node without a name"}</a><span class="packet-gloss">An announcement carries its node's key and signature, so it names the node for certain.</span>` }]
+            : p.kind === "ADVERT" && p.sender ? [{ label: "Announces", value: html`<a class="packet-announces" href=${nodeReport(p.sender.id)}><bdi>${nameText(p.sender.name) || "A node without a name"}</bdi></a><span class="packet-gloss">An announcement carries its node's key and signature, so it names the node for certain.</span>` }]
             : said ? [{ label: "Sent by", value: html`Not known<span class="packet-gloss">The name above is what was typed, not an identity. Grid does not hold the sender and does not guess it.</span>` }]
             : [{ label: "Sent by", value: html`Not known<span class="packet-gloss">The record starts at the first repeater. Grid does not hold the sender and does not guess it.</span>` }]),
           { label: "Longest path recorded", value: p.maxHops === null ? undefined : hopsText(p.maxHops), missing: "No hops: not flooded" },

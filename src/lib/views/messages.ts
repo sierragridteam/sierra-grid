@@ -18,7 +18,7 @@ import { badge, callout, card, moreLink, segmented } from "@sierragridteam/desig
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
 import { reporting, type Delivery, type Read } from "../mesh-packets";
 import {
-  ABOUT, HOW_TO_READ, NAMES_NOTE, NO_CHANNELS, CHANNEL_MAX, STUCK, channelsEmpty, gatewayLine, nameText, olderStep, groupByChannel, listCount, listEnd, messageKey, messageView, recordWarning,
+  ABOUT, HOW_TO_READ, NAMES_NOTE, NO_CHANNELS, CHANNEL_MAX, CUT_NOTE, STUCK, channelsEmpty, gatewayLine, nameText, olderStep, groupByChannel, listCount, listEnd, messageKey, messageView, recordWarning,
   type ListState, type Message,
 } from "../mesh-messages";
 
@@ -159,7 +159,7 @@ export async function mount(ctx: Context) {
           <time class="message__time" datetime=${v.at}>${v.time}<span class="sr-only"> PT</span></time>
           <div class="message__body">
             <p class=${`message__sender${v.senderGiven ? "" : " is-missing"}`}><span class="sr-only">Name as typed: </span><bdi>${v.sender}</bdi></p>
-            <p class="message__text" dir="auto">${v.text}</p>
+            <p class="message__text" dir="auto">${v.text}${v.textCut ? html`<span class="text-cut" dir="ltr">${CUT_NOTE.label}<span class="sr-only">${CUT_NOTE.more}</span></span>` : nothing}</p>
             <p class="message__meta">
               <span class="message__hops">${v.hops}</span>
               <span>${v.heardBy}</span>
@@ -167,6 +167,7 @@ export async function mount(ctx: Context) {
               <a class="message__packet" href=${packetUrl(v)}>Its path<span class="sr-only"> to the gateways, packet ${v.hash}</span></a>
             </p>
             ${v.clock ? html`<p class="message__meta">${v.clock}</p>` : nothing}
+            ${v.tidied ? html`<p class="message__meta message__tidied">${v.tidied}</p>` : nothing}
           </div>
         </li>`;
       })}</ol>
