@@ -1,0 +1,99 @@
+/* Messages on public channels: a conversation a channel at a time beside what a reader needs to
+   weigh it, and (mesh-reach) who the gateways hear. Domain composition only: type, colour and
+   spacing are the design system's tokens. */
+.mesh-pages { justify-content: flex-end; gap: var(--space-1) var(--space-4); }
+.messages-warning { margin-bottom: var(--space-4); }
+.messages-layout { align-items: start; gap: var(--space-6); }
+.messages-main { min-width: 0; }
+.messages-filter { margin-bottom: var(--space-4); max-width: 100%; }
+.messages-names { margin: 0 0 var(--space-2); }
+.messages-aside { display: grid; gap: var(--space-4); min-width: 0; }
+.messages-footnote { margin-top: var(--space-5); max-width: 90ch; }
+.messages-key { display: grid; gap: var(--space-3); margin: 0; }
+.messages-key dt { font-size: var(--fs-label-lg); font-weight: var(--fw-semibold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-secondary); }
+.messages-key dd { margin: 2px 0 0; font-size: var(--fs-small); color: var(--ink-body); }
+
+/* A channel: its name, then its messages. An empty channel is a line, not a blank. */
+.channel { margin-top: var(--space-5); min-width: 0; }
+.channel:first-of-type { margin-top: var(--space-3); }
+.channel__name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0; padding-bottom: var(--space-2); border-bottom: var(--border); overflow-wrap: anywhere; }
+.channel__name .meta { font-family: var(--font-ui); font-weight: var(--fw-regular); }
+.channel__name bdi { min-width: 0; }
+/* Channels with nothing listed: one statement after the conversation, not a section each. */
+.channels-empty { margin-top: var(--space-5); padding-top: var(--space-3); border-top: var(--border); min-width: 0; overflow-wrap: anywhere; }
+.channels-empty--alone { margin-top: var(--space-3); }
+.messages-stuck { margin: var(--space-3) 0 0; }
+.channel__empty { margin: 0 0 var(--space-2); max-width: 70ch; color: var(--ink-secondary); font-size: var(--fs-ui); }
+.channel__empty strong { color: var(--ink-strong); font-weight: var(--fw-semibold); }
+
+/* A message: when it was heard, then who it says it is from, what it says, and how it travelled.
+   The text is the largest thing in the row; everything about its journey is one quiet line. */
+.message-list { margin: 0; padding: 0; list-style: none; }
+.message-day .browser-day { margin: 0; }
+.message { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); column-gap: var(--space-3); padding-block: var(--space-3); border-bottom: var(--border-soft); }
+.message__time { padding-top: 1px; font-size: var(--fs-small); font-variant-numeric: tabular-nums; color: var(--ink-secondary); }
+/* A stranger's text never widens the page: it wraps anywhere, and what still will not fit (a glyph drawn outside its box) is clipped. */
+.message__body { display: grid; gap: 2px; min-width: 0; }
+.message__sender, .message__text { overflow: hidden; overflow: clip; }
+/* Where the page cut a text: a small label after it, never to be taken for something typed. */
+.text-cut { display: inline-block; margin-left: var(--space-2); padding: 0 var(--space-1); border: var(--border); border-radius: var(--radius-sm); color: var(--ink-secondary); font-family: var(--font-ui); font-size: var(--fs-label); font-weight: var(--fw-regular); letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; vertical-align: 0.1em; }
+.message__body > * { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.message__sender { font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--ink-secondary); }
+.message__sender.is-missing { font-weight: var(--fw-regular); font-style: italic; }
+.message__text { max-width: 70ch; color: var(--ink-strong); font-size: var(--fs-body); white-space: pre-line; }
+.message__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); margin-top: var(--space-1); color: var(--ink-secondary); font-size: var(--fs-small); }
+.message__hops { color: var(--ink-strong); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+@media (max-width: 720px), (pointer: coarse) {
+  .message__packet, a.reach-pick, .channels-empty .link-more { min-width: 44px; }
+  .message__packet, .messages-main .filter-reset, .channel .link-more, .channels-empty .link-more, .mesh-pages .link-more, .messages-aside .link-more { display: inline-flex; align-items: center; min-height: 44px; }
+  .message__meta { row-gap: 0; }
+}
+@media (max-width: 720px) {
+  .message { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  .mesh-pages { justify-content: flex-start; }
+}
+
+/* Who the gateways hear: the map with what each gateway hears beside it, then every node announced. */
+.reach-stats { margin-bottom: var(--space-3); overflow-wrap: anywhere; }
+.reach-stats > * { min-width: 0; }
+.reach-window { margin: 0 0 var(--space-4); min-height: 1.5em; }
+.reach-layout { align-items: start; gap: var(--space-5); margin-bottom: var(--space-5); }
+.reach-map-section { display: grid; gap: var(--space-2); min-width: 0; }
+.reach-map-section > * { margin: 0; }
+/* The map's height is held while it is read, refused or failed, so nothing under it moves. */
+.reach-map-frame { min-height: 22rem; display: grid; }
+.reach-map__state { display: grid; gap: var(--space-3); align-content: center; justify-items: start; padding: var(--space-5); border: var(--border); border-radius: var(--radius); color: var(--ink-secondary); }
+.reach-map__state p { margin: 0; max-width: 60ch; }
+.reach-key--gateway { width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--chart-lake); }
+.reach-aside { display: grid; gap: var(--space-4); min-width: 0; }
+/* What each gateway hears: under the map, two abreast where there is room, so the first screen is the map and the chosen node. */
+.reach-gateways { display: grid; gap: var(--space-3); margin-bottom: var(--space-5); min-width: 0; }
+.reach-gateways > * { margin: 0; }
+.reach-inference { max-width: 90ch; }
+.reach-gateways__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-4); align-items: start; min-width: 0; }
+.reach-gateway-cell { min-width: 0; }
+/* A name typed into a radio can be one long word: it wraps wherever it must, in a title, a list or a cell. */
+.reach-layout, .reach-gateways, .reach-nodes { overflow-wrap: anywhere; }
+.reach-aside > *, .reach-gateway-cell > *, .reach-gateways__grid > * { min-width: 0; max-width: 100%; }
+/* A card's title is a name too: it wraps, and what will not fit its line is clipped, never the page's width. */
+.reach-aside :is(h2, h3), .reach-gateways :is(h2, h3), .reach-stats > * { min-width: 0; max-width: 100%; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }
+.reach-pick { min-width: 0; max-width: 100%; }
+.reach-pick bdi { min-width: 0; overflow-wrap: anywhere; }
+.reach-table th[scope="row"], .reach-table td { min-width: 0; max-width: 100%; white-space: normal; }
+.reach-card { max-width: 16rem; overflow-wrap: anywhere; }
+.reach-card > * { margin: 0; }
+.reach-of__answer { color: var(--ink-strong); font-weight: var(--fw-semibold); }
+.reach-of__answer:focus-visible, #reach-of-title:focus-visible { outline: 2px solid var(--brand-green); outline-offset: 2px; border-radius: var(--radius-sm); }
+.reach-list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.reach-list li { display: grid; gap: 1px; min-width: 0; font-size: var(--fs-small); overflow-wrap: anywhere; }
+.reach-list li strong, .reach-list li a { font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
+.reach-list--prefixes code { margin-right: var(--space-2); color: var(--ink-strong); }
+.reach-sub { margin: var(--space-4) 0 0; font-family: var(--font-ui); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
+.reach-pick[aria-current="true"] { color: var(--ink-strong); text-decoration: underline; text-decoration-thickness: 2px; }
+.reach-table tr.is-selected { background: var(--brand-green-tint); }
+.reach-table th[scope="row"] { overflow-wrap: anywhere; }
+.reach-footnote { margin-top: var(--space-4); max-width: 90ch; }
+@media (max-width: 720px), (pointer: coarse) {
+  .reach-pick, .reach-of .link-more { display: inline-flex; align-items: center; min-height: 44px; }
+  .reach-of .btn, .reach-map__state .btn { min-height: 44px; min-width: 44px; }
+}

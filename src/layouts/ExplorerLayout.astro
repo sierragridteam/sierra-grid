@@ -4,7 +4,7 @@ import Logo from "@sierragridteam/design-system/components/Logo.astro";
 import Icon from "@sierragridteam/design-system/components/Icon.astro";
 import LineChart from "@sierragridteam/design-system/components/LineChart.astro";
 import ThemeSwitcher from "@sierragridteam/design-system/components/ThemeSwitcher.astro";
-import { views, type View } from "../config/views";
+import { MESH_PAGES, views, type View } from "../config/views";
 import { viewHead, viewLd, type Head } from "../lib/seo-model";
 import { SITE_NAME } from "../config/site";
 /**
@@ -51,7 +51,7 @@ const groups = [
   },
 ];
 const at = isView(view) ? view.id : view.parent;
-const parent = at === "cameras" ? "roads" : at === "packets" ? "mesh"
+const parent = at === "cameras" ? "roads" : at && MESH_PAGES.includes(at) ? "mesh"
   : at === "WEATHER_ALERT" ? "weather" : at === "EVACUATION" ? "WILDFIRE" : at;
 ---
 

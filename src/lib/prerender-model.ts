@@ -432,9 +432,33 @@ function meshSections(snap: Snapshot): StaticSection[] {
 function packetSections(): StaticSection[] {
   return [{
     id: "packets-about", title: "What this page lists",
-    lead: "Broadcast packets (node announcements and channel messages) as S.I.E.R.R.A's gateway radios recorded them, kept about seven days: when each was first heard, what kind it was, how many repeaters it came through and by which chain of them, and which gateway radios did and did not hear it. A packet's text is not stored and its sender is not known; packets addressed to one node are not listed.",
+    lead: "Broadcast packets (node announcements and channel messages) as S.I.E.R.R.A's gateway radios recorded them, kept about seven days: when each was first heard, what kind it was, how many repeaters it came through and by which chain of them, and which gateway radios did and did not hear it. A message on a public channel is shown with its text; no other packet has content here. A sender is never guessed, and packets addressed to one node are not listed.",
     entries: [],
     note: "A repeater on a path is given as the short prefix of its key that the packet carries, which several nodes can share. The list and each packet are live data, in the JSON named above.",
+  }];
+}
+
+/**
+ * The messages page prerenders no message: the text and the names are what
+ * strangers typed, the build never reads them, and the page says only what
+ * it lists and what it never does.
+ */
+function messageSections(): StaticSection[] {
+  return [{
+    id: "messages-about", title: "What this page lists",
+    lead: "Text messages heard on the public MeshCore channels by S.I.E.R.R.A's gateway radios, kept about seven days: when each was heard, on which channel, how many repeaters it came through and which gateways heard it. A sender's name is whatever was typed into the radio and is not verified. Private channels and direct messages are never published.",
+    entries: [],
+    note: "No message is reproduced here. The conversation is live data, in the JSON named above; an empty channel there is what the gateways heard, not proof the channel was quiet.",
+  }];
+}
+
+/** Who the gateways hear: a day of radio links, described and not reproduced. */
+function reachSections(): StaticSection[] {
+  return [{
+    id: "reach-about", title: "What this page shows",
+    lead: "For each of S.I.E.R.R.A's gateway radios, the repeaters it received packets from directly over the last 24 whole hours, with how many packets and the signal they arrived at; and for a chosen node, which gateways recorded its announcements and through how many repeaters. It is one way: what a gateway heard, not what it can reach.",
+    entries: [],
+    note: "A repeater is known by the short prefix of its key that a packet carries, which several nodes can share; only a prefix the service resolves to one node is drawn on the map. The figures are live data, in the JSON named above.",
   }];
 }
 
@@ -483,6 +507,8 @@ export function staticSections(view: ViewId, snap: Snapshot, paths: Partial<Reco
     case "POWER": return powerSections(snap);
     case "BURN_STATUS": return burnSections(snap);
     case "mesh": return meshSections(snap);
+    case "messages": return messageSections();
+    case "reach": return reachSections();
     case "packets": return packetSections();
     case "sources": return sourceSections(snap);
     case "scanners": return scannerSections(snap);

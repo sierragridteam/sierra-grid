@@ -17,8 +17,8 @@ test("a packet opens from the list with its path, its own address, and no name f
   await page.route(ONE, answer((body) => (given.detail = body)));
   await page.goto("/mesh/packets/"); await ready(page);
   await expect(page.locator("h1")).toHaveText("Packets heard");
-  // Said once, plainly: no text, no sender, no direct messages.
-  await expect(page.locator("#content")).toContainText("Not the text and not the sender");
+  // Said once, plainly: text only for a public channel's message, no guessed sender, no direct messages.
+  await expect(page.locator("#content")).toContainText("No other packet has content here, and a sender is never guessed.");
   await expect(page.locator("#content")).toContainText("are not listed at all");
   await expect(page.locator(".grid-sidebar a[aria-current='page']")).toHaveText("Mesh");
   const rows = page.locator("#packet-rows .packet-row");
@@ -209,7 +209,7 @@ test("a packet that is gone, a filter and a phone", async ({ page }) => {
 
 test("the Mesh page leads to Packets heard, and it says what it is without JavaScript", async ({ page, request }) => {
   await page.goto("/mesh/"); await ready(page);
-  await page.getByRole("link", { name: "Follow a packet to the gateways" }).click();
+  await page.locator(".grid-hero").getByRole("link", { name: "Packets heard" }).click();
   await ready(page);
   expect(new URL(page.url()).pathname).toBe("/mesh/packets/");
   await expect(page.locator("#trail a")).toHaveText("Mesh network");

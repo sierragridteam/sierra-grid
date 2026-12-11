@@ -94,7 +94,19 @@
    button), on a phone and on any coarse pointer. The marks keep their size; the box around them grows. */
 @media (max-width: 720px), (pointer: coarse) {
   .packet-detail .record-header__actions .btn { min-width: 44px; min-height: 44px; }
-  .packet-copy__name a, .packet-radios a, .packet-json, .packets-browser .filter-reset { display: inline-flex; align-items: center; min-height: 44px; }
+  .packet-announces { min-width: 44px; overflow-wrap: anywhere; }
+  .packet-copy__name a, .packet-announces, .packet-radios a, .packet-json, .packets-browser .filter-reset { display: inline-flex; align-items: center; min-height: 44px; }
   .packet-hops > summary { padding-block: var(--space-3); min-height: 44px; }
   .packet-radios li .meta { margin-top: calc(-1 * var(--space-2)); }
 }
+
+/* A message on a public channel: what it says, under its packet's row and at the head of the open packet.
+   A stranger's words: they wrap wherever they must and never widen the list. */
+.packet-row__said { grid-column: 2 / -1; min-width: 0; color: var(--ink-body); font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name and the text are each their own run of direction: a right-to-left name cannot reorder the text after it, or the colon between them. */
+.packet-row__sender, .packet-row__text { unicode-bidi: isolate; }
+.packet-row__sender { color: var(--ink-secondary); font-weight: var(--fw-semibold); }
+.packet-row__sender::after { content: ":"; }
+.packet-said { display: grid; gap: var(--space-3); }
+.packet-said > * { margin: 0; min-width: 0; }
+.packet-said__text { max-width: 70ch; color: var(--ink-strong); font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }
