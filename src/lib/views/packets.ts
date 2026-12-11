@@ -8,9 +8,11 @@
 import type { Context } from "../context";
 import { data } from "../context";
 import { pageHero } from "../hero";
-import { stateUrl, type State as UrlState } from "../state";
+import { changeView, stateUrl, type State as UrlState } from "../state";
 import { fmt } from "../render";
 import { GRID_API_ORIGIN } from "../client";
+import { meshPages } from "../mesh-section";
+import { packetMessage } from "../mesh-messages";
 import { navigate, urlState } from "@sierragridteam/design-system/lib/app";
 import { param } from "@sierragridteam/design-system/lib/url-state";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
@@ -187,7 +189,7 @@ export async function mount(ctx: Context) {
     const open = !!s.selected.packet;
     let day = "";
     return html`
-      ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Packets heard", lead: ABOUT })}
+      ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Packets heard", lead: ABOUT, actions: meshPages(state, "packets") })}
       ${rep.warning ? html`<div class="packets-warning">${callout(rep.warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
       <div class="stats stats--compact packets-stats">
         ${stat({ label: "Gateway radios reporting", value: rep.value, sub: rep.sub })}
@@ -214,6 +216,7 @@ export async function mount(ctx: Context) {
               <ol id="packet-rows" class="packet-rows">${repeat(s.packets, packetKey, (p) => {
                 const row = packetRow(p, outOf(p, rep.radios.length, s.recentFrom));
                 const heading = row.day !== day ? ((day = row.day), html`<li class="packet-day"><h3 class="browser-day">${row.day}</h3></li>`) : nothing;
+                const said = packetMessage(p.message);
                 const current = p.hash === s.selected.packet && (!s.selected.at || s.selected.at === p.firstHeardAt);
                 return html`${heading}<li><a class=${`packet-row${current ? " is-selected" : ""}`} href=${link({ packet: p.hash, packetAt: p.firstHeardAt })} data-packet=${p.hash} data-at=${p.firstHeardAt} aria-current=${current ? "true" : "false"}
                   @click=${(event: MouseEvent) => { if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); select({ packet: p.hash, at: p.firstHeardAt }); }}>
@@ -222,6 +225,7 @@ export async function mount(ctx: Context) {
                   <span class="packet-row__hops" title=${`The most hops any recorded copy took: ${row.hopsFull}`}>${row.hops}<span class="sr-only">${/^up to/.test(row.hops) ? " hops" : ""}, </span></span>
                   ${heardBy ? html`<span class="packet-col--heard"><span class="packet-row__by">Heard by </span>${row.heard}</span>` : html`<span class="sr-only">heard by ${row.heard}</span>`}
                   <code class="packet-col--id"><span class="sr-only">, packet id </span>${p.hash}</code>
+                  ${said ? html`<span class="packet-row__said"><span class="sr-only">, on ${said.channel}, name as typed </span><span class="packet-row__sender">${said.sender}</span><span class="sr-only">: </span> ${said.text}</span>` : nothing}
                 </a></li>`;
               })}</ol>
             </div>` : nothing}
@@ -253,11 +257,23 @@ export async function mount(ctx: Context) {
     if (s.opened.state !== "ready")
       return html`${recordHeader({ kicker: "Packet", title: "Reading this packet…", actions: close })}<div aria-hidden="true"><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div></div>`;
     const d = s.opened.value, p = d.packet, words = kindWords(p.kind), answer = packetAnswer(d);
+    const said = packetMessage(p.message);
     const copies = d.copies.map((c) => copyView(c, p)), last = lastHops(d), links = linkRows(d), shared = sharedStart(d), key = prefixKey(d);
     const json = `${GRID_API_ORIGIN}/api/v1/mesh/packets/${p.hash}?at=${encodeURIComponent(p.firstHeardAt)}`;
     return html`
       ${recordHeader({ kicker: "How it reached SIERRA's gateways", title: answer.title, subtitle: `${words.label} · first heard ${packetDay(p.firstHeardAt)}, ${packetClock(p.firstHeardAt)} PT`, actions: close })}
       <div class="packet-answer">${answer.lines.map((line) => html`<p>${line}</p>`)}</div>
+
+      ${said ? html`<section class="report-section packet-said" aria-labelledby="packet-said">
+        <h3 id="packet-said">The message</h3>
+        <p class="packet-said__text">${said.text}</p>
+        ${propertyList({ label: "The message", items: [
+          { label: "Channel", value: said.channel },
+          { label: "Name as typed", value: html`${said.sender}<span class="packet-gloss">Whatever the sender typed into their radio. Nobody verifies it, and it proves nothing about who sent the message.</span>` },
+          { label: "Wording", value: html`${said.wording}<span class="packet-gloss">How many gateways reported this text themselves. The radios that heard the packet, below, confirm that it was received, not what it says.</span>` },
+        ] })}
+        <p class="meta">${moreLink(stateUrl({ ...changeView(state, "messages"), channel: said.channel, timeExplicit: false }), `The conversation on ${said.channel}`)}</p>
+      </section>` : nothing}
 
       <section class="report-section" aria-labelledby="packet-paths">
         <h3 id="packet-paths">${copies.length > 1 ? "The way to each radio" : "The way it came"}</h3>
@@ -301,7 +317,10 @@ export async function mount(ctx: Context) {
         ${propertyList({ label: "The packet", items: [
           { label: "Kind", value: html`${words.label}<span class="packet-gloss">${words.gloss}</span>` },
           { label: "How it was sent", value: p.route === "FLOOD" ? html`Flooded<span class="packet-gloss">Every repeater that hears it passes it on once and adds itself to the path.</span>` : html`Not flooded<span class="packet-gloss">Heard without being passed on, so there are no hops to give.</span>` },
-          ...(p.check ? [{ label: "Sent by", value: p.check.sender ? `${p.check.sender.name}, at ${packetClock(p.check.sentAt)} PT` : "A radio that is not listed" }] : [{ label: "Sent by", value: html`Not known<span class="packet-gloss">The record starts at the first repeater. Grid does not hold the sender and does not guess it.</span>` }]),
+          ...(p.check ? [{ label: "Sent by", value: p.check.sender ? `${p.check.sender.name}, at ${packetClock(p.check.sentAt)} PT` : "A radio that is not listed" }]
+            : p.kind === "ADVERT" && p.sender ? [{ label: "Announces", value: html`<a href=${nodeReport(p.sender.id)}>${p.sender.name || "A node without a name"}</a><span class="packet-gloss">An announcement carries its node's key and signature, so it names the node for certain.</span>` }]
+            : said ? [{ label: "Sent by", value: html`Not known<span class="packet-gloss">The name above is what was typed, not an identity. Grid does not hold the sender and does not guess it.</span>` }]
+            : [{ label: "Sent by", value: html`Not known<span class="packet-gloss">The record starts at the first repeater. Grid does not hold the sender and does not guess it.</span>` }]),
           { label: "Longest path recorded", value: p.maxHops === null ? undefined : hopsText(p.maxHops), missing: "No hops: not flooded" },
           { label: "Packet id", value: html`<code class="packet-id">${p.hash}</code><span class="packet-gloss">A fingerprint of the packet, the same at every radio that receives it. It is not its content.</span>` },
         ] })}

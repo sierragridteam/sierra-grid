@@ -132,3 +132,26 @@ test("Packets heard keeps the open packet, its time and the kind in the address,
   const dated = at("?mode=history&time=fixed&from=2026-11-01T00:00:00.000Z&to=2026-11-02T00:00:00.000Z");
   assert.deepEqual([dated.mode, dated.timeExplicit, stateUrl(dated)], ["now", false, "/mesh/packets/"]);
 });
+
+test("Messages keeps its channel in the address, and Who the gateways hear its node; neither has a period", () => {
+  const at = (path, search) => parseState(new URL("https://grid.test" + path + search));
+  const fire = at("/mesh/messages/", "?channel=%23fire");
+  assert.deepEqual([fire.topic, fire.channel], ["messages", "#fire"]);
+  assert.equal(stateUrl(fire), "/mesh/messages/?channel=%23fire");
+  assert.equal(at("/mesh/messages/", "?channel=Public").channel, "Public");
+  // What does not look like a channel falls away, and no other page reads one.
+  for (const bad of ["%3Cscript%3E", "a%20b", "%23", "%23fire%26x"]) assert.equal(at("/mesh/messages/", "?channel=" + bad).channel, "", bad);
+  assert.equal(at("/mesh/packets/", "?channel=Public").channel, "");
+  assert.equal(stateUrl(changeView(fire, "packets")), "/mesh/packets/");
+  // A node chosen elsewhere is not carried into the conversation or the packet list.
+  const key = "ab".repeat(32);
+  const reach = at("/mesh/reach/", "?node=" + key.toUpperCase());
+  assert.deepEqual([reach.topic, reach.node], ["reach", key]);
+  assert.equal(stateUrl(reach), "/mesh/reach/?node=" + key);
+  assert.equal(stateUrl(changeView(reach, "messages")), "/mesh/messages/");
+  assert.equal(at("/mesh/reach/", "?node=nonsense").node, "");
+  for (const path of ["/mesh/messages/", "/mesh/reach/"]) {
+    const dated = at(path, "?mode=history&time=fixed&from=2026-11-01T00:00:00.000Z&to=2026-11-02T00:00:00.000Z");
+    assert.deepEqual([dated.mode, dated.timeExplicit, stateUrl(dated)], ["now", false, path]);
+  }
+});

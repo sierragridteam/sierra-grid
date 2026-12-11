@@ -98,3 +98,12 @@
   .packet-hops > summary { padding-block: var(--space-3); min-height: 44px; }
   .packet-radios li .meta { margin-top: calc(-1 * var(--space-2)); }
 }
+
+/* A message on a public channel: what it says, under its packet's row and at the head of the open packet.
+   A stranger's words: they wrap wherever they must and never widen the list. */
+.packet-row__said { grid-column: 2 / -1; min-width: 0; color: var(--ink-body); font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.packet-row__sender { color: var(--ink-secondary); font-weight: var(--fw-semibold); }
+.packet-row__sender::after { content: ":"; }
+.packet-said { display: grid; gap: var(--space-3); }
+.packet-said > * { margin: 0; min-width: 0; }
+.packet-said__text { max-width: 70ch; color: var(--ink-strong); font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }

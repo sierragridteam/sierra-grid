@@ -1,7 +1,7 @@
 import { upgradeSelects } from "./select";
 import { definePage, installNavigation, navigate, type PageContext } from "@sierragridteam/design-system/lib/app";
 import { changeView, parseState, stateUrl, type State } from "./state";
-import { viewFor } from "../config/views";
+import { MESH_PAGES, viewFor } from "../config/views";
 import { makeContext } from "./context";
 import { esc, fmt } from "./render";
 import { installDrawer } from "./drawer";
@@ -81,7 +81,7 @@ async function run({ root: next, signal }: PageContext) {
           const parent =
             state.topic === "cameras"
               ? "roads"
-              : state.topic === "packets"
+              : MESH_PAGES.includes(state.topic)
                 ? "mesh"
               : state.topic === "WEATHER_ALERT"
                 ? "weather"
@@ -101,9 +101,9 @@ async function run({ root: next, signal }: PageContext) {
   const renderTrail = () => {
     const trail = $("trail");
     const detail = state.topic === "mesh" && !!state.node;
-    // Packets heard is a page under Mesh: the trail says so and leads back.
-    trail.innerHTML = state.topic === "packets"
-      ? `<a href="${esc(viewFor("mesh").path)}">${esc(viewFor("mesh").label)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc(viewFor("packets").label)}</span>`
+    // Messages, gateway reach and packets are pages under Mesh: the trail says so and leads back.
+    trail.innerHTML = MESH_PAGES.includes(state.topic)
+      ? `<a href="${esc(viewFor("mesh").path)}">${esc(viewFor("mesh").label)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc(viewFor(state.topic).label)}</span>`
       : detail
       ? `<a href="${esc(stateUrl({ ...state, record: "", ...(state.topic === "mesh" ? { node: "", compare: "" } : {}) }))}">${esc(viewFor(state.topic).label)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc($("content").querySelector("h1")?.textContent || "Detail")}</span>`
       : "";

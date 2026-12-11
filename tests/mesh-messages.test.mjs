@@ -1,0 +1,168 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  ABOUT, CLOCK_SKEW_MS, HOW_TO_READ, NAME_MAX, NO_CHANNELS, TEXT_MAX, channelEmpty, gatewayLine, groupByChannel, isChannelName, listCount, listEnd,
+  messageKey, messageView, packetMessage, plainText, recordWarning, senderWords,
+} from "../src/lib/mesh-messages.ts";
+import { reporting } from "../src/lib/mesh-packets.ts";
+
+// Every name, text and id here is invented.
+const cp = (...codes) => String.fromCodePoint(...codes);
+const ridge = { id: "meshcore:" + "0a".repeat(32), name: "TEST Ridge Gtwy" }, harbor = { id: "meshcore:" + "0b".repeat(32), name: "TEST Harbor Gtwy" };
+const message = (over = {}) => ({
+  channel: "Public", text: "Test message one", senderName: "Example Sender", sentAt: "2026-12-10T19:53:37Z", firstHeardAt: "2026-12-10T19:53:39.039Z", hash: "00000000000000a1",
+  firstHops: 6, maxHops: 7, corroboratedBy: 1, copiesCapped: false, receivers: [{ radio: ridge, heardAt: "2026-12-10T19:53:39.039Z", hops: 6, late: false }], ...over,
+});
+const now = Date.parse("2026-12-10T20:35:00Z");
+const delivery = (over = {}) => ({ state: "ready", value: { stream: { lastReceivedAt: "2026-12-10T20:33:30Z", rolledUpThrough: "2026-12-10T20:00:00Z" }, receivers: [{ ...ridge, lastHeardHour: "2026-12-10T19:00:00Z" }], ...over } });
+const list = (over = {}) => ({ loading: false, failed: false, count: 0, more: false, from: "2026-12-04T03:00:00Z", channel: "", stream: "current", quiet: 0, ...over });
+
+test("text is what was typed without the characters nobody can see", () => {
+  // A right-to-left override, an isolate, a zero-width space, a byte-order mark, a NUL, an escape and a C1 control are taken out.
+  const hidden = `ab${cp(0x202e)}cd${cp(0x2066)}e${cp(0x200b)}f${cp(0xfeff)}g${cp(0)}h${cp(0x1b)}[31mi${cp(0x85)}j${cp(0x2069)}`;
+  assert.equal(plainText(hidden), "abcdefgh[31mij");
+  // Tag characters (invisible letters) and the soft hyphen go; the zero-width joiner of an emoji sequence stays.
+  assert.equal(plainText(`x${cp(0xe0041)}${cp(0xad)}y`), "xy");
+  const family = cp(0x1f468, 0x200d, 0x1f469);
+  assert.equal(plainText(family), family);
+  // Visible text is not touched: markup stays the characters it is, and a URL stays text.
+  assert.equal(plainText('<img src=x onerror="alert(1)"> https://example.test/a?b=1&c=2'), '<img src=x onerror="alert(1)"> https://example.test/a?b=1&c=2');
+  // Line breaks survive, runs of them and of spaces do not, and a carriage return is not a line.
+  assert.equal(plainText("  one \t two\r\n\n\n\nthree  "), "one two\n\nthree");
+  // A lone surrogate cannot break what is rendered after it.
+  assert.equal(plainText(`a${"\ud83d"}b`), `a${cp(0xfffd)}b`);
+  assert.equal(plainText(null), "");
+  assert.equal(plainText(42), "");
+  const long = plainText("x".repeat(TEXT_MAX + 50));
+  assert.equal([...long].length, TEXT_MAX + 1);
+  assert.ok(long.endsWith("…"));
+});
+
+test("a sender's name is one line, cut to length, and its absence is said", () => {
+  assert.deepEqual(senderWords(" Example\n Sender "), { name: "Example Sender", given: true });
+  assert.deepEqual(senderWords(cp(0x202e) + cp(0x200b)), { name: "No name given", given: false });
+  assert.deepEqual(senderWords(""), { name: "No name given", given: false });
+  assert.equal([...senderWords("n".repeat(200)).name].length, NAME_MAX + 1);
+});
+
+test("a channel in an address has to look like one", () => {
+  for (const ok of ["Public", "#fire", "#sierrahwy4", "#mother_lode-2"]) assert.ok(isChannelName(ok), ok);
+  for (const bad of ["", "#", "##fire", "a b", "<script>", "#fire&x=1", "x".repeat(60), "../x"]) assert.ok(!isChannelName(bad), bad);
+});
+
+test("a message says how far it came, who has a copy, and how many gateways reported its wording", () => {
+  const one = messageView(message());
+  assert.deepEqual([one.time, one.day, one.sender, one.text, one.hops], ["11:53:39", "Thu, Dec 10", "Example Sender", "Test message one", "6 hops"]);
+  assert.equal(one.heardBy, "Heard by TEST Ridge Gtwy", "one gateway's hops are the first copy's, said once");
+  assert.deepEqual(one.wording, { text: "Text reported by one gateway", weak: true });
+  assert.equal(one.clock, "");
+  assert.equal(one.key, messageKey(message()));
+  // Two gateways with a copy, one of them late; both reported the wording.
+  const two = messageView(message({ corroboratedBy: 2, firstHops: 0, receivers: [{ radio: ridge, heardAt: "", hops: 0, late: false }, { radio: harbor, heardAt: "", hops: 12, late: true }] }));
+  assert.equal(two.hops, "Direct");
+  assert.equal(two.heardBy, "Heard by 2 gateways: TEST Ridge Gtwy, directly; TEST Harbor Gtwy after 12 hops (late)");
+  assert.deepEqual(two.wording, { text: "Same text reported by 2 gateways", weak: false });
+  // Copies are not confirmations: two radios have the packet, one reported the text.
+  const copies = messageView(message({ corroboratedBy: 1, receivers: [{ radio: ridge, heardAt: "", hops: 3, late: false }, { radio: harbor, heardAt: "", hops: 4, late: false }] }));
+  assert.match(copies.heardBy, /^Heard by 2 gateways/);
+  assert.equal(copies.wording.text, "Text reported by one gateway");
+  // Served with no listed gateway behind its wording.
+  assert.deepEqual(messageView(message({ corroboratedBy: 0 })).wording, { text: "No listed gateway reported this text itself", weak: true });
+  // Not flooded, no receivers given, nothing readable typed.
+  const bare = messageView(message({ firstHops: null, receivers: [], text: cp(0x200b), senderName: "" }));
+  assert.deepEqual([bare.hops, bare.heardBy, bare.text, bare.sender, bare.senderGiven], ["Not repeated", "No listed gateway's copy is given", "(no readable text)", "No name given", false]);
+  // No word of a miss anywhere: a gateway that is not named may not have been listening.
+  for (const v of [one, two, copies, bare]) assert.doesNotMatch(JSON.stringify(v), /missed|did not hear|not heard by|not delivered|confirmed/i);
+});
+
+test("a sender's clock that is far off is said, and the time shown stays when it was heard", () => {
+  assert.equal(messageView(message({ sentAt: new Date(Date.parse("2026-12-10T19:53:39Z") - CLOCK_SKEW_MS + 1000).toISOString() })).clock, "");
+  assert.equal(messageView(message({ sentAt: "2026-12-09T22:02:00Z" })).clock, "The sender's radio dated it Dec 9, 14:02 PT; the time shown is when it was heard.");
+  assert.equal(messageView(message({ sentAt: "1970-01-01T00:04:00Z" })).clock, "The sender's radio dated it with a clock that was not set; the time shown is when it was heard.");
+  assert.equal(messageView(message({ sentAt: "" })).clock, "");
+});
+
+test("the conversation is a channel at a time: heard channels first, newest leading, then the published ones with nothing", () => {
+  const channels = ["#fire", "#motherlode", "Public"];
+  const all = [message({ hash: "1", firstHeardAt: "2026-12-10T10:00:00Z" }), message({ hash: "2", channel: "#fire", firstHeardAt: "2026-12-10T12:00:00Z" }), message({ hash: "3", firstHeardAt: "2026-12-10T11:00:00Z" })];
+  const groups = groupByChannel(all, channels);
+  assert.deepEqual(groups.map((g) => [g.channel, g.messages.map((m) => m.hash)]), [["#fire", ["2"]], ["Public", ["3", "1"]], ["#motherlode", []]]);
+  // A filter shows that channel alone, even with nothing in it.
+  assert.deepEqual(groupByChannel(all, channels, "#motherlode"), [{ channel: "#motherlode", messages: [] }]);
+  assert.deepEqual(groupByChannel(all, channels, "Public").map((g) => g.messages.length), [2]);
+  // A message on a channel the list does not name still has its section.
+  assert.deepEqual(groupByChannel([message({ channel: "#new" })], channels).map((g) => g.channel), ["#new", "#fire", "#motherlode", "Public"]);
+  assert.deepEqual(groupByChannel([], []), []);
+});
+
+test("the count says whether it is all of the window read", () => {
+  assert.equal(listCount(list({ loading: true })), "Reading the messages…");
+  assert.equal(listCount(list({ failed: true })), "The messages could not be read.");
+  assert.equal(listCount(list({ count: 56 })), "56 messages: every one the gateways recorded since Dec 3, 19:00 PT");
+  assert.equal(listCount(list({ count: 1, channel: "#fire" })), "1 message on #fire: every one the gateways recorded since Dec 3, 19:00 PT");
+  assert.equal(listCount(list({ count: 100, more: true })), "The 100 newest messages; the record goes back to Dec 3, 19:00 PT");
+  assert.equal(listCount(list({ count: 0, more: true, channel: "#fire" })), "No message on #fire in the part of the record read so far; older ones have not been read.");
+  assert.equal(listCount(list({ count: 3, from: null })), "3 messages");
+  assert.equal(listEnd(list({ count: 56 })), "That is every message recorded since Dec 3, 19:00 PT. Older ones have been removed from the record.");
+  assert.equal(listEnd(list({ count: 56, more: true })), "");
+  assert.equal(listEnd(list({ count: 0 })), "");
+});
+
+test("an empty channel is what the gateways heard, and less when one was down, the record is behind, or the read failed", () => {
+  const heard = channelEmpty("#fire", list());
+  assert.equal(heard.title, "Nothing heard on #fire since Dec 3, 19:00 PT");
+  assert.match(heard.text, /not proof that nobody used the channel/);
+  assert.equal(heard.known, true);
+  // A gateway that was not reporting: unknown for it, never "nothing".
+  const down = channelEmpty("#fire", list({ quiet: 1 }));
+  assert.equal(down.title, "Nothing heard on #fire since Dec 3, 19:00 PT");
+  assert.equal(down.text, "1 gateway was not reporting for some or all of that time. What it would have heard is unknown, so this is only what the others recorded.");
+  assert.equal(down.known, false);
+  assert.match(channelEmpty("#fire", list({ quiet: 2 })).text, /^2 gateways were not reporting .+ What they would have heard is unknown/);
+  // Nothing is concluded from a stale, unchecked or unread record, an unread tail, or a failed read.
+  const cases = [list({ stream: "behind" }), list({ stream: "silent" }), list({ stream: "unknown" }), list({ stream: "loading" }), list({ more: true }), list({ failed: true }), list({ from: null })];
+  for (const s of cases) {
+    const empty = channelEmpty("#fire", s);
+    assert.equal(empty.known, false);
+    assert.doesNotMatch(`${empty.title} ${empty.text}`, /Nothing heard on|is silent|was quiet\b|no one|nobody used/i, JSON.stringify(s));
+  }
+  assert.match(channelEmpty("#fire", list({ stream: "behind" })).text, /record is not current, so an empty channel here does not mean nothing was sent/);
+  assert.match(channelEmpty("#fire", list({ stream: "unknown" })).text, /could not be checked/);
+  assert.equal(channelEmpty("#fire", list({ more: true })).title, "Nothing on #fire so far");
+  assert.match(channelEmpty("#fire", list({ failed: true })).text, /could not be read, so nothing is said/);
+  // No wording anywhere calls a channel silent.
+  for (const s of [list(), list({ quiet: 1 }), ...cases]) assert.doesNotMatch(JSON.stringify(channelEmpty("#fire", s)), /silent|not delivered/i);
+  assert.match(NO_CHANNELS.text, /not a quiet mesh/);
+});
+
+test("the record's warning is about messages, and there is none while records arrive", () => {
+  assert.equal(recordWarning(reporting(delivery(), now)), "");
+  const behind = recordWarning(reporting(delivery({ stream: { lastReceivedAt: "2026-12-10T17:33:00Z", rolledUpThrough: "2026-12-10T17:00:00Z" } }), now));
+  assert.equal(behind, "No gateway radio has sent a record since Dec 10, 09:33 PT. Messages sent after that are not here; that does not mean the channels were quiet.");
+  const silent = recordWarning(reporting(delivery({ stream: { lastReceivedAt: null, rolledUpThrough: null }, receivers: [] }), now));
+  assert.match(silent, /A message missing here was not recorded; that does not mean it was not sent\./);
+  assert.equal(recordWarning(reporting({ state: "failed" }, now)), "");
+});
+
+test("who was listening: the gateways reporting, and the ones that are not as unknown", () => {
+  assert.equal(gatewayLine(reporting(delivery(), now)), "1 gateway reporting: TEST Ridge Gtwy.");
+  const withQuiet = reporting(delivery({ receivers: [{ ...ridge, lastHeardHour: "2026-12-10T19:00:00Z" }, { ...harbor, lastHeardHour: "2026-12-09T08:00:00Z" }] }), now);
+  assert.equal(gatewayLine(withQuiet), "1 gateway reporting: TEST Ridge Gtwy. 1 other not reporting now: what it hears is unknown.");
+  assert.equal(gatewayLine(reporting({ state: "failed" }, now)), "Which gateway radios are reporting could not be read.");
+  assert.match(gatewayLine(reporting(delivery({ stream: { lastReceivedAt: "2026-12-10T17:33:00Z", rolledUpThrough: "2026-12-10T17:00:00Z" } }), now)), /not known/);
+});
+
+test("a packet's message is worded as the conversation words it, and a packet without one has none", () => {
+  assert.equal(packetMessage(null), undefined);
+  assert.equal(packetMessage(undefined), undefined);
+  const said = packetMessage({ channel: "Public", text: `Hello${cp(0x202e)} there`, senderName: "", sentAt: "", corroboratedBy: 2 });
+  assert.deepEqual(said, { channel: "Public", sender: "No name given", senderGiven: false, text: "Hello there", wording: "Same text reported by 2 gateways" });
+});
+
+test("what is said once: names are unverified, and what is never here", () => {
+  assert.match(ABOUT, /nobody verifies it, and it proves nothing about who sent a message/);
+  const key = HOW_TO_READ.map((k) => `${k.term}: ${k.text}`).join(" ");
+  assert.match(key, /may not have been listening/);
+  assert.match(key, /Private channels and direct messages are never published/);
+  assert.match(key, /rests on that one host/);
+});
