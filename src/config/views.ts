@@ -65,7 +65,7 @@ export const views = [
   {
     id: "reach",
     path: "/mesh/reach/",
-    label: "Who the gateways hear",
+    label: "What a gateway hears",
     module: "reach",
     defaultMode: "now",
     days: 1,

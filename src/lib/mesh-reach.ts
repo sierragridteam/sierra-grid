@@ -1,5 +1,5 @@
 /**
- * Who the gateways hear: what the page says and draws about the repeaters
+ * What a gateway hears: what the page says and draws about the repeaters
  * each gateway radio receives directly, and about which gateways hear one
  * node's announcements. Pure, so every word and every line on the map is
  * tested.
@@ -188,8 +188,6 @@ function prefixWords(prefix: string, candidates: number): string {
  * is listed as the prefix it is and never drawn.
  */
 export const namesNode = (row: { prefix: string; candidates: number; node: unknown }) => !!row.node && row.prefix.length >= 4 && row.candidates <= 1;
-/** Said once on the page and on a link's card: a name is the service's inference, not something a packet says. */
-export const INFERENCE = "A repeater's name here is an inference: a packet carries only the first bytes of the repeater's key, and the service names a node when exactly one known node's key starts with them. A one-byte prefix, or one that several nodes share, is never named or drawn.";
 /**
  * Each gateway's rows, read as far as they can be: named nodes added up (a
  * repeater can come under `e1`, `e11a` and `e11a04`, and only the rows the
@@ -233,12 +231,6 @@ export function absentGateways(view: GatewayHears[], listed: Ref[], reportingIds
     text: !on ? "Not in this answer. Whether it was listening is not known." : on.has(r.id.toLowerCase()) ? "Recorded nothing it could name a last repeater for in these hours. That is not “hears nobody”." : "Not reporting, so what it hears is unknown. That is not “hears nobody”.",
   }));
 }
-/** The figures above the map. */
-export function heardSummary(view: GatewayHears[]): { gateways: number; nodes: number; prefixes: number; drawn: number } {
-  const nodes = new Set(view.flatMap((g) => g.nodes.map((n) => n.id)));
-  return { gateways: view.length, nodes: nodes.size, prefixes: view.reduce((n, g) => n + g.prefixes.length, 0), drawn: view.reduce((n, g) => n + (g.at ? g.nodes.filter((x) => x.at).length : 0), 0) };
-}
-type Figure = { value: string; sub: string };
 /** What is known of the gateways' reporting: the record's state, and how many gateways are reporting now. */
 export type Listening = { state: Reporting["state"]; reporting: number };
 /**
@@ -253,60 +245,60 @@ export function zeroUnknown(l: Listening): string {
   if (l.state !== "current") return "the gateways' record is not current. That is not “none heard”.";
   return l.reporting > 0 ? "" : "no gateway is reporting now. That is not “none heard”.";
 }
-const because = (lead: string, why: string) => (why.startsWith("Checking") ? `${lead}. ${why}` : `${lead}, and ${why}`);
-/** The two figures about the gateways. With no gateway in the answer, "0" is a finding only while a gateway is reporting. */
-export function heardStats(view: GatewayHears[], listening: Listening): { known: boolean; gateways: Figure; nodes: Figure } {
-  const sum = heardSummary(view), why = view.length ? "" : zeroUnknown(listening);
-  if (why) return { known: false, nodes: { value: "Not known", sub: "" }, gateways: { value: "Not known", sub: because("No gateway is in this answer", why) } };
-  if (!view.length)
-    return { known: true, nodes: { value: "—", sub: "" }, gateways: { value: "0", sub: "No gateway recorded a repeated packet in these hours. That is what was recorded, not “hears nobody”." } };
-  return { known: true, gateways: { value: String(sum.gateways), sub: view.map((g) => g.name).join(" · ") },
-    nodes: { value: String(sum.nodes), sub: `named by inference from a key prefix · ${sum.prefixes} more ${sum.prefixes === 1 ? "prefix names" : "prefixes name"} no single node` } };
+/** Over the page when the record cannot carry a "none": no listed gateway is reporting. */
+export const NONE_REPORTING = "No gateway radio is reporting now. A gateway with nothing here is not a gateway that hears nobody.";
+
+// ---- One gateway's page ---------------------------------------------------------
+
+/** A gateway as the list of gateways shows it: what it hears in a line, or why nothing is said. */
+export type GatewayChoice = { key: string; name: string; line: string; known: boolean };
+/**
+ * Every gateway there is something to say about: those in the answer, then
+ * those the delivery record lists that are not in it. One that is absent is
+ * never "hears nobody": it recorded nothing, or what it hears is not known.
+ */
+export function gatewayChoices(view: GatewayHears[], listed: Ref[], reportingIds: string[] | undefined): GatewayChoice[] {
+  return [
+    ...view.map((g) => ({ key: nodeKey(g.id), name: g.name, known: true,
+      line: `${plural(g.nodes.length, "repeater")} heard directly${g.prefixes.length ? ` · ${plural(g.prefixes.length, "prefix", "prefixes")} that ${g.prefixes.length === 1 ? "names" : "name"} no single node` : ""}` })),
+    ...absentGateways(view, listed, reportingIds).map((a) => ({ key: nodeKey(a.id), name: a.name, line: a.text, known: false })),
+  ];
 }
-/** "Nodes announced": the service's count, and for none the same rule as the gateways' zero. */
-export function announcedStat(answer: Window & { totalNodes: number }, listening: Listening): Figure & { known: boolean } {
-  const why = answer.totalNodes > 0 ? "" : zeroUnknown(listening);
-  if (why) return { known: false, value: "Not known", sub: because("No node's announcement is in this answer", why) };
-  return { known: true, value: String(answer.totalNodes), sub: announcedSub(answer) };
+/** The page for one gateway: its record, or the plain statement of why there is none to show. */
+export type GatewayPage = { key: string; name: string; title: string; hears?: GatewayHears; statement?: { title: string; text: string } };
+export function gatewayPage(key: string, view: GatewayHears[], choices: GatewayChoice[], listening: Listening): GatewayPage {
+  const hears = view.find((g) => nodeKey(g.id) === key), choice = choices.find((c) => c.key === key);
+  const name = hears?.name ?? choice?.name ?? "";
+  const title = name ? `What ${name} hears` : "What this gateway hears";
+  if (hears) return { key, name, title, hears };
+  const why = zeroUnknown(listening);
+  if (choice) return { key, name, title, statement: { title: "Not known", text: why ? `${choice.line} Nothing is concluded: ${why}` : choice.line } };
+  return { key, name, title, statement: { title: "No record for this gateway",
+    text: why ? `It is not in the answer for these hours, and ${why}` : "It is not in the answer for these hours and is not one of the gateways listed as reporting. That is not “hears nobody”." } };
 }
-/** Over the page when the record cannot carry a "none": the record's own warning, or that no listed gateway is reporting. */
-export const NONE_REPORTING = "No gateway radio is reporting now. A gateway with nothing here is not a gateway that hears nobody, and a zero here would not be a finding.";
-/** Under the map: how much of what was heard could be drawn, and why not the rest. */
-export function drawnText(view: GatewayHears[], places: Placed): string {
-  const drawn = heardSummary(view).drawn;
-  if (places.read === "failed") return "Where the nodes are could not be read, so nothing is drawn. Nobody is said to share no position; the lists under the map are complete.";
+/** One sentence under the title; everything else is in `HOW_TO_READ`. */
+export const GATEWAY_LEAD = "The repeaters this gateway radio received packets from directly: what it heard, never what it can reach.";
+/** Over the list of gateways. */
+export const ABOUT = "Choose a gateway radio to see which repeaters it receives directly.";
+export const HOW_TO_READ: { term: string; text: string }[] = [
+  { term: "One way", text: "A line is the gateway receiving the repeater. Nothing says the repeater receives the gateway." },
+  { term: "Names are inferred", text: "A packet carries only the first bytes of the last repeater's key. A name is given when exactly one known node's key starts with them; a one-byte prefix, or one several nodes share, is listed and never drawn." },
+  { term: "Lines", text: "Colour is the signal the packets arrived at; a thicker line is more packets." },
+  { term: "Missing", text: "A gateway records only while its host is not using it, so a repeater missing here is not out of reach." },
+];
+/** How many prefixes show before the rest fold away. */
+export const PREFIXES_SHOWN = 4;
+/** Under the map: how much of what this gateway heard could be drawn, and why not the rest. */
+export function drawnText(g: GatewayHears, places: Placed): string {
+  const drawn = g.at ? g.nodes.filter((n) => n.at).length : 0;
+  if (places.read === "failed") return "Where the nodes are could not be read, so nothing is drawn. Nobody is said to share no position; the list is complete.";
   const cut = places.read === "partial" ? " The list of nodes was not read to its end, so some that have a position may be missing from the map." : "";
-  if (!drawn) return `No link can be drawn: it takes a gateway and a named node that both share a position. What was heard is listed under the map.${cut}`;
-  return `${drawn} ${drawn === 1 ? "link is" : "links are"} drawn: a gateway and a node named for a prefix, both sharing a position.${cut}`;
+  if (!g.at) return `This gateway ${g.where}, so nothing is drawn. What it heard is listed.${cut}`;
+  if (!drawn) return `No line can be drawn: none of the repeaters named here shares a position. What was heard is listed.${cut}`;
+  return `${plural(drawn, "line")} drawn, to the named ${drawn === 1 ? "repeater that shares" : "repeaters that share"} a position.${cut}`;
 }
 
-// ---- A node's reach ----------------------------------------------------------
-
-export type AdvertReach = Window & { radiosAsked: number; totalNodes: number; truncated: boolean; nodes: { node: Ref; radios: number; adverts: number; hopsMin: number | null; lastHeardAt: string }[] };
-export type ReachRow = { id: string; key: string; name: string; gateways: string; adverts: number; hops: string; lastHeardAt: string; placed: boolean;
-  /** Why it is not on the map; "" when it is. */
-  where: string };
-/** Fewest hops in words. `null` is "no copy said", never 0, which is heard directly. */
-export const fewestHops = (hops: number | null | undefined) => (hops === null || hops === undefined ? "not recorded" : hops === 0 ? "direct" : plural(hops, "hop"));
-/** The nodes whose announcements were recorded, as the service orders them. A node the events list does not hold is listed and cannot be placed. */
-export function reachRows(answer: AdvertReach, places: Placed): ReachRow[] {
-  return answer.nodes.map((n) => ({
-    id: n.node.id.toLowerCase(), key: nodeKey(n.node.id), name: nodeName(n.node.name, places, n.node.id), where: unplaced(places, n.node.id),
-    gateways: answer.radiosAsked > 1 ? `${n.radios} of ${answer.radiosAsked} gateways` : plural(n.radios, "gateway"), adverts: n.adverts, hops: fewestHops(n.hopsMin), lastHeardAt: n.lastHeardAt, placed: !!where(places, n.node.id),
-  }));
-}
-/** The hours the table and "Nodes announced" cover: the announcements answer has its own window, which the service may have shortened. */
-export function advertWindowText(answer: Window): string {
-  const text = windowText(answer);
-  return /^(The service|No whole)/.test(text) ? `The table and “Nodes announced”: ${text}` : `The table and “Nodes announced” cover ${text}`;
-}
-/** Under "Nodes announced". */
-export const announcedSub = (answer: Window) => (answer.windowShortened ? "nodes whose announcements a gateway recorded, over fewer hours than asked" : "nodes whose announcements a gateway recorded");
-export function reachCount(answer: AdvertReach, known = true): string {
-  const n = answer.nodes.length;
-  if (!n) return known ? "No node's announcement is on record for these hours. That is what the gateways recorded, not proof that none was in reach." : "No node's announcement is in this answer. Whether a gateway was listening is not known, so that is not “none announced”.";
-  return answer.truncated || answer.totalNodes > n ? `The ${plural(n, "node")} heard most, of ${answer.totalNodes.toLocaleString("en-US")} whose announcements were recorded.` : `${plural(n, "node")} had an announcement recorded.`;
-}
+// ---- Which gateways hear a node (shown in the node's own report) -------------------
 
 export type ReachOf = Window & { node: Ref; adverts: number; advertsCapped: boolean; radiosAsked: number;
   radios: { radio: Ref; adverts: number; copies: number; hopsMin: number | null; hopsMedian: number | null; hopsMax: number | null; firstHeardAt: string; lastHeardAt: string }[] };
@@ -319,18 +311,18 @@ export function hopsRange(min: number | null, median: number | null, max: number
   return `${min === 0 ? "directly, and through up to" : `through ${min} to`} ${plural(max, "repeater")}${typical}`;
 }
 export type ReachView = {
-  id: string; name: string; at?: Position;
+  id: string; name: string;
   title: string; lines: string[];
-  gateways: { id: string; name: string; at?: Position; adverts: number; hops: string; direct: boolean; lastHeardAt: string }[];
+  gateways: { id: string; key: string; name: string; adverts: number; hops: string; direct: boolean; lastHeardAt: string }[];
 };
 /**
- * One node's reach: which gateways recorded its announcements and through how
- * many repeaters. An empty answer is not "out of reach", and the gateways that
- * are not named are not said to be out of reach either.
+ * Which gateways recorded a node's announcements and through how many
+ * repeaters. An empty answer is not "out of reach", and the gateways that are
+ * not named are not said to be out of reach either.
  */
-export function reachOfView(answer: ReachOf, places: Placed): ReachView {
-  const id = answer.node.id.toLowerCase(), name = nodeName(answer.node.name, places, id), at = where(places, id);
-  const gateways = answer.radios.map((r) => ({ id: r.radio.id.toLowerCase(), name: gatewayName(r.radio.name), at: where(places, r.radio.id), adverts: r.adverts, hops: hopsRange(r.hopsMin, r.hopsMedian, r.hopsMax), direct: r.hopsMin === 0, lastHeardAt: r.lastHeardAt }));
+export function reachOfView(answer: ReachOf): ReachView {
+  const id = answer.node.id.toLowerCase(), name = nameText(answer.node.name) || `Node ${nodeKey(id).slice(0, 8)}`;
+  const gateways = answer.radios.map((r) => ({ id: r.radio.id.toLowerCase(), key: nodeKey(r.radio.id), name: gatewayName(r.radio.name), adverts: r.adverts, hops: hopsRange(r.hopsMin, r.hopsMedian, r.hopsMax), direct: r.hopsMin === 0, lastHeardAt: r.lastHeardAt }));
   const lines: string[] = [];
   const others = answer.radiosAsked - gateways.length;
   let title: string;
@@ -344,59 +336,34 @@ export function reachOfView(answer: ReachOf, places: Placed): ReachView {
     lines.push("That is not proof it is out of reach: it may not have announced, or no gateway was listening when it did.");
   } else {
     title = `${plural(gateways.length, "gateway")} heard its announcements`;
-    if (others > 0) lines.push(`${plural(others, "other gateway")} ${others === 1 ? "has" : "have"} none on record. That can mean out of reach, not listening then, or an announcement that never came: the record does not say which.`);
+    if (others > 0) lines.push(`${plural(others, "other gateway")} ${others === 1 ? "has" : "have"} none on record: out of reach, not listening then, or no announcement came. The record does not say which.`);
   }
-  lines.push("This is the node being heard. It says nothing of whether a gateway's own transmissions reach the node.");
   if (answer.advertsCapped && gateways.length) lines.push(capped);
-  if (!at) lines.push(`Not on the map: it ${unplaced(places, id)}.`);
-  else if (gateways.some((g) => !g.at)) lines.push("A gateway that cannot be placed is listed here and not drawn.");
-  return { id, name, at, title, lines, gateways };
+  return { id, name, title, lines, gateways };
 }
+/** Under the block in a node's report: the direction, once. */
+export const HEARD_BY_NOTE = "This is the node being heard. It says nothing of whether a gateway's transmissions reach it.";
 
 // ---- The map -----------------------------------------------------------------
 
 type Feature = { type: "Feature"; geometry: { type: "Point"; coordinates: Position } | { type: "LineString"; coordinates: Position[] }; properties: Record<string, unknown> };
 /**
- * What is drawn. Each gateway that shares a position, each named node it
- * hears that shares one, and a line between them: its width the node's share
+ * What is drawn for one gateway: the gateway, each named node it hears that
+ * shares a position, and a line between them. Its width is the node's share
  * of the gateway's packets, its colour the signal the copies arrived at.
- * Other nodes whose announcements were recorded are small points, there to
- * be chosen. With a node chosen, its reach is drawn over the rest (a line to
- * each gateway that recorded it, which is not the route the packets took)
- * and the direct links fade.
+ * Nothing for a gateway that cannot be placed.
  */
-export function mapFeatures(view: GatewayHears[], others: { id: string; name: string }[], places: Placed, reach?: ReachView): Feature[] {
-  const busiest = Math.max(1, ...view.flatMap((g) => g.nodes.map((n) => n.packets)));
-  const lines: Feature[] = [], points = new Map<string, Feature>();
-  const dim = !!reach;
-  for (const g of view) {
-    if (!g.at) continue;
-    points.set(g.id, { type: "Feature", geometry: { type: "Point", coordinates: g.at }, properties: { id: `gateway:${g.id}`, kind: "gateway", node: g.id, label: g.name, shortLabel: g.name.replace(/^SIERRA /, ""), description: `Gateway. ${plural(g.nodes.length, "named node")} heard directly.`, tone: "lake", radius: 8, z: 6, focus: true } });
-    for (const n of g.nodes) {
-      if (!n.at) continue;
-      lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: [n.at, g.at] }, properties: {
-        id: `hears:${g.id}:${n.id}`, kind: "hears", gateway: g.id, node: n.id, label: `${g.name} hears ${n.name}`, description: `${plural(n.packets, "packet")}${n.signal ? `, ${n.signal}` : ""}. The node is named by inference from a key prefix.`,
-        tone: strengthTone[n.strength], weight: linkWeight(n.packets, busiest), opacity: dim ? 0.2 : 0.85, z: 3 } });
-      if (!points.has(n.id)) points.set(n.id, { type: "Feature", geometry: { type: "Point", coordinates: n.at }, properties: { id: `node:${n.id}`, kind: "node", node: n.id, label: n.name, shortLabel: n.name.replace(/^SIERRA /, ""), description: "Heard directly by a gateway.", radius: 6, z: 5, focus: true } });
-    }
+export function mapFeatures(g: GatewayHears): Feature[] {
+  if (!g.at) return [];
+  const busiest = Math.max(1, ...g.nodes.map((n) => n.packets));
+  const lines: Feature[] = [], points: Feature[] = [];
+  points.push({ type: "Feature", geometry: { type: "Point", coordinates: g.at }, properties: { id: `gateway:${g.id}`, kind: "gateway", node: g.id, label: g.name, shortLabel: g.name.replace(/^SIERRA /, ""), description: `Gateway. ${plural(g.nodes.length, "named node")} heard directly.`, tone: "lake", radius: 8, z: 6, focus: true } });
+  for (const n of g.nodes) {
+    if (!n.at) continue;
+    lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: [n.at, g.at] }, properties: {
+      id: `hears:${g.id}:${n.id}`, kind: "hears", gateway: g.id, node: n.id, label: `${g.name} hears ${n.name}`, description: `${plural(n.packets, "packet")}${n.signal ? `, ${n.signal}` : ""}. The node is named by inference from a key prefix.`,
+      tone: strengthTone[n.strength], weight: linkWeight(n.packets, busiest), opacity: 0.85, z: 3 } });
+    points.push({ type: "Feature", geometry: { type: "Point", coordinates: n.at }, properties: { id: `node:${n.id}`, kind: "node", node: n.id, label: n.name, shortLabel: n.name.replace(/^SIERRA /, ""), description: `${plural(n.packets, "packet")} heard directly by the gateway.`, radius: 6, z: 5, focus: true } });
   }
-  for (const o of others) {
-    const id = o.id.toLowerCase(), at = where(places, id);
-    if (at && !points.has(id)) points.set(id, { type: "Feature", geometry: { type: "Point", coordinates: at }, properties: { id: `node:${id}`, kind: "node", node: id, label: o.name, description: "Its announcements were recorded.", tone: "muted", radius: 4, opacity: 0.8, z: 2 } });
-  }
-  if (reach?.at) {
-    for (const g of reach.gateways) {
-      if (!g.at) continue;
-      lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: [reach.at, g.at] }, properties: {
-        id: `reach:${g.id}:${reach.id}`, kind: "reach", gateway: g.id, node: reach.id, label: `${reach.name} is heard by ${g.name}`, description: `${g.hops}. The line is not the route its packets took.`,
-        tone: "lupine", weight: 3, opacity: 0.9, z: 4, flow: false } });
-      if (!points.has(g.id)) points.set(g.id, { type: "Feature", geometry: { type: "Point", coordinates: g.at }, properties: { id: `gateway:${g.id}`, kind: "gateway", node: g.id, label: g.name, shortLabel: g.name.replace(/^SIERRA /, ""), description: "Gateway.", tone: "lake", radius: 8, z: 6, focus: true } });
-    }
-    const had = points.get(reach.id);
-    points.set(reach.id, { type: "Feature", geometry: { type: "Point", coordinates: reach.at }, properties: { ...(had?.properties ?? { id: `node:${reach.id}`, kind: "node", node: reach.id, label: reach.name }), shortLabel: reach.name.replace(/^SIERRA /, ""), tone: "lupine", radius: 8, opacity: 1, z: 7, focus: true, chosen: true } });
-  }
-  return [...lines, ...points.values()];
+  return [...lines, ...points];
 }
-
-/** Said once on the page. */
-export const ABOUT = "The repeaters each SIERRA gateway radio receives directly, and how far a node's announcements carry. Everything here is one way: what a gateway heard. It says nothing of what a gateway can reach.";

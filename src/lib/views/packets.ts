@@ -11,7 +11,6 @@ import { pageHero } from "../hero";
 import { changeView, stateUrl, type State as UrlState } from "../state";
 import { fmt } from "../render";
 import { GRID_API_ORIGIN } from "../client";
-import { meshPages } from "../mesh-section";
 import { packetMessage, CUT_NOTE, nameText } from "../mesh-messages";
 import { navigate, urlState } from "@sierragridteam/design-system/lib/app";
 import { param } from "@sierragridteam/design-system/lib/url-state";
@@ -189,7 +188,7 @@ export async function mount(ctx: Context) {
     const open = !!s.selected.packet;
     let day = "";
     return html`
-      ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Packets heard", lead: ABOUT, actions: meshPages(state, "packets") })}
+      ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Packets heard", lead: ABOUT })}
       ${rep.warning ? html`<div class="packets-warning">${callout(rep.warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
       <div class="stats stats--compact packets-stats">
         ${stat({ label: "Gateway radios reporting", value: rep.value, sub: rep.sub })}

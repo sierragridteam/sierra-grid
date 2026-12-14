@@ -25,7 +25,7 @@ on demand. `src/pages/[view].astro` and `index.astro` render the shell
 | `/wildfires/`, `/power/` | `conditions` | Live when something is active; the season's record when not |
 | `/mesh/` | `mesh` → `mesh-network` | Map, fleet dashboard, relay and gateways |
 | `/mesh/messages/` | `messages` | Messages heard on the public channels, a channel at a time |
-| `/mesh/reach/` | `reach` | Map of who each gateway hears directly, and one node's reach |
+| `/mesh/reach/` | `reach` | What one gateway radio hears directly (`?gateway=`), or the list of gateways |
 | `/mesh/packets/` | `packets` | Packets the gateway radios heard, and one packet's path to each radio |
 | `/search/` | `search` | The one text search: best matches of every kind, or every matching report |
 | `/scanners/`, `/sources/`, `/cameras/` | their own | Directories and health |
@@ -101,13 +101,22 @@ not called late). Reports of other types fall back to a generic view.
 
 ## The Mesh section
 
-Four pages: the network (`/mesh/`), then what people said (`/mesh/messages/`),
-where it carries (`/mesh/reach/`) and the raw record both are drawn from
-(`/mesh/packets/`). `mesh-section.ts` puts links to the other three in each
-page's header, in that order; the sidebar keeps Mesh marked on all of them and
-the trail leads back (`MESH_PAGES` in `config/views.ts`). None of the three has
-a period of its own, none is indexed or in the sitemap or `llms.txt`, and the
-build reads none of their data: each prerenders a description only.
+The network (`/mesh/`) is the section's home; three detail pages hang off it,
+each reached from the thing it is about and left by the trail, as a report is
+reached from a list. There is no strip of links between them.
+
+- **Messages** (`/mesh/messages/`): from the "Mesh traffic" card. The link
+  carries no count and no text, because `/mesh/` is indexed.
+- **What a gateway hears** (`/mesh/reach/?gateway=`): from each gateway's row
+  in "Relay and gateways" ("What it hears"); the radio's name still opens its
+  report.
+- **Packets heard** (`/mesh/packets/`): from the header's one onward link and
+  the "Relay and gateways" card, and from a message ("Its path").
+
+The sidebar keeps Mesh marked on all of them and the trail leads back
+(`MESH_PAGES` in `config/views.ts`). None of the three has a period of its
+own, none is indexed or in the sitemap or `llms.txt`, and the build reads none
+of their data: each prerenders a description only.
 
 ### Messages on public channels
 
@@ -150,48 +159,51 @@ Each message links to its packet (`?packet=&at=` on Packets heard), which is
 the drill-down: the path, the radios that were listening and did not hear it,
 and those that cannot be spoken for.
 
-### Who the gateways hear
+### What a gateway hears
 
-`views/reach.ts`, every word and every map feature from `mesh-reach.ts`. Three
-reads: `/mesh/heard-from` (per gateway, the last repeater its packets came
-by), `/mesh/advert-reach` (nodes whose announcements were recorded) and, for a
-chosen node (`?node=`), `/mesh/reach-of`. Positions are the centroids of the
-mesh events list read without shapes.
+`views/reach.ts`, every word and every map feature from `mesh-reach.ts`. One
+gateway a page, named by its key in `?gateway=` (`state.gateway`): its map,
+the repeaters it heard directly, and the prefixes that name no node (the first
+four, the rest folded). Without a gateway the page is the list of gateways
+(`gatewayChoices`); with more than one, a segmented control switches between
+them, as the channel filter does on Messages. One read, `/mesh/heard-from`,
+plus the delivery record and, for the map, the centroids of the mesh events
+list read without shapes. One sentence of caveat sits under the title
+(`GATEWAY_LEAD`); the rest is the "How to read this" block (`HOW_TO_READ`).
 
-- **A row is a prefix, not a node.** A name is the service's inference and
-  the page says so once (`INFERENCE`) and on each line. A line is drawn only
-  for a row the service names a node for and whose prefix could name one
-  (`namesNode`: two bytes or more, one candidate), when that node and the
-  gateway both share a position. Rows naming the same node are added up. Every
-  other row is listed under the map with its gateway, with how many nodes
-  share the prefix, and is never drawn.
+Which gateways hear a node's announcements is about a node, so it is in the
+node's own report: `event-detail.ts` reads `/mesh/reach-of` once when a mesh
+node's report opens and shows "Heard by gateways" (`reachOfView`), each
+gateway leading to its page here. An old `/mesh/reach/?node=` link is sent to
+that report. `/mesh/advert-reach` is not read by any page.
+
+- **A row is a prefix, not a node.** A name is the service's inference, said
+  in "How to read this" and on each line. A line is drawn only for a row the
+  service names a node for and whose prefix could name one (`namesNode`: two
+  bytes or more, one candidate), when that node and the gateway both share a
+  position. Rows naming the same node are added up. Every other row is listed
+  as a prefix, with how many nodes share it, and is never drawn.
 - **Not placed is not "shares no position".** `Placed.read` says how far the
   positions were read; `unplaced` says "shares no position" only of a node
   whose report was read and has none, and otherwise that the positions could
   not be read, that the list was cut short, or that the node has no report.
-- **A zero needs a gateway that is reporting.** With nothing in the answer,
-  `heardStats` and `announcedStat` give "0" only while the record is current
-  and at least one gateway is reporting (`zeroUnknown`); otherwise "Not known"
-  with the reason, and a warning over the page.
-- **Layout.** The map and the chosen node's panel are the first screen; the
-  gateways' cards follow in a grid. The card over the map is a label only.
-- **One way.** The page says, at the top and on each card, that this is what a
-  gateway received and nothing about what it reaches. A node's reach is a line
-  to each gateway that recorded its announcements, in its own colour, and is
-  said not to be the route.
-- **Absent is not none.** A listed gateway missing from the answer "recorded
-  nothing", or is "unknown" when it is not reporting; a node nobody recorded
-  is "not proof it is out of reach"; a node the events list does not hold
-  cannot be placed and is listed all the same.
+- **No record is not zero.** A gateway that is not in the answer gets a
+  statement, never a count (`gatewayPage`): it recorded nothing nameable, or
+  it is not reporting and what it hears is unknown, or nothing is concluded
+  because the record is behind or unread (`zeroUnknown`). A key nobody lists
+  gets no invented name.
+- **One way.** What a gateway received, nothing about what it reaches: in the
+  lead, and for a node's block in `HEARD_BY_NOTE`.
+- **Absent is not none.** A node nobody recorded is "not proof it is out of
+  reach", and a capped count with nobody listed is not a finding.
 - **The window is the service's.** No `from`/`to` is sent (the shared default
   of 24 whole hours); the page prints the window answered and says when it was
-  shortened. The announcements answer has its own window, printed with the
-  table.
+  shortened. A node's block prints its own answer's window.
 - **A busy service is waited for.** `readWithRetry` waits a 503's
   `Retry-After` (seconds when it is a finite number, else 5, never less than 1
   or more than 30), asks up to four times, then the page says the service is busy and
   offers "Try again". Busy and failed are never an empty answer, and the page
-  itself is up while it waits. A node the reader has left stops asking.
+  itself is up while it waits. A report the reader has left stops asking.
 
 ## Packets heard
 
