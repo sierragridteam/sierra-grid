@@ -102,9 +102,30 @@ export const pageMeta: Record<ViewId, PageMeta> = {
     index: true,
     dataset: "MeshCore mesh network nodes, links and telemetry, Calaveras and Tuolumne foothills",
   },
+  messages: {
+    title: "Messages heard on the SIERRA mesh's public channels",
+    description: "Text messages S.I.E.R.R.A's gateway radios heard on the public MeshCore channels over about the last week: when, on which channel and through how many repeaters. Sender names are as typed and not verified. Never a private channel or a direct message.",
+    data: [
+      { label: "Messages heard on the public channels, newest first", path: "/api/v1/mesh/messages" },
+      { label: "Which gateway radios are reporting, and what they heard per hour", path: "/api/v1/mesh/delivery" },
+    ],
+    // What strangers typed into radios, gone after seven days: not for a search engine's copy.
+    index: false,
+  },
+  reach: {
+    title: "Who the SIERRA gateways hear: repeaters heard directly and how far announcements carry",
+    description: "Which repeaters each S.I.E.R.R.A gateway radio receives directly, and which gateways hear a node's announcements and through how many repeaters, over the last 24 whole hours. One way only: what a gateway heard, not what it reaches.",
+    data: [
+      { label: "Per gateway radio, the last repeater its packets came by", path: "/api/v1/mesh/heard-from" },
+      { label: "Nodes whose announcements the gateway radios recorded", path: "/api/v1/mesh/advert-reach" },
+      { label: "One node's announcements, gateway by gateway (add node)", path: "/api/v1/mesh/reach-of" },
+    ],
+    // A day of radio traffic that is another day's tomorrow.
+    index: false,
+  },
   packets: {
     title: "Packets heard on the SIERRA mesh: the path each broadcast took to the gateways",
-    description: "Broadcast packets recorded by S.I.E.R.R.A's gateway radios over about the last week: when each was heard, what kind it was, how many repeaters it came through and by which chain of them. No message text and no sender: the Grid holds neither.",
+    description: "Broadcast packets recorded by S.I.E.R.R.A's gateway radios over about the last week: when each was heard, what kind it was and the chain of repeaters it came through. A public channel message has its text; nothing else has content.",
     data: [
       { label: "Broadcast packets the gateway radios recorded, newest first", path: "/api/v1/mesh/packets" },
       { label: "Which gateway radios are reporting, and what they heard per hour", path: "/api/v1/mesh/delivery" },

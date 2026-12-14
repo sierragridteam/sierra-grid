@@ -4,9 +4,10 @@
  * every word is tested.
  *
  * The rules, which are the product's:
- * - A packet is its time, its kind and a short id. No content exists here and
- *   the sender is not known and never guessed (a radio check is the one kind
- *   whose sending radio the record names).
+ * - A packet is its time, its kind and a short id. The one content held is the
+ *   text of a message on a public channel the Grid publishes, with the name
+ *   its sender typed (`mesh-messages.ts`). A sender is never guessed: a radio
+ *   check names its sending radio, and an announcement names its own node.
  * - A repeater on a path is the prefix the packet carries. It is named only
  *   when the API names it; otherwise it is "one of N nodes" with that prefix.
  * - A radio that was listening and has no copy did not hear it. A radio the
@@ -28,7 +29,7 @@ type KindWords = { label: string; plural: string; filter: string; gloss: string 
 const SINGULAR: Record<string, string> = { "node announcements": "node announcement", "channel messages": "channel message", "channel data packets": "channel data packet", "radio checks": "radio check", packets: "packet" };
 const KIND_WORDS: Record<PacketKind, KindWords> = {
   ADVERT: { label: "Node announcement", plural: "node announcements", filter: "Node announcements", gloss: "A node telling the mesh its name, role and position. Nodes send these on a schedule, with nobody typing." },
-  CHANNEL_TEXT: { label: "Channel message", plural: "channel messages", filter: "Channel messages", gloss: "A message someone sent to a shared channel. Its text is encrypted to the channel and is not stored." },
+  CHANNEL_TEXT: { label: "Channel message", plural: "channel messages", filter: "Channel messages", gloss: "A message someone sent to a shared channel. Its text is shown only for the public channels the Grid publishes; any other channel's is not held." },
   CHANNEL_DATA: { label: "Channel data", plural: "channel data packets", filter: "Channel data", gloss: "Data sent to a shared channel that is not text. Its content is not stored." },
   RADIO_CHECK: { label: "Radio check", plural: "radio checks", filter: "Radio checks", gloss: "A short test message SIERRA has one of its gateway radios send, to see which of the others receive it. The one kind whose sending radio is known." },
 };
@@ -41,6 +42,12 @@ export type PacketNode = { id: string; name: string };
 export type Packet = {
   hash: string; firstHeardAt: string; kind: string; route: string; receivers: number; maxHops: number | null; copiesCapped: boolean;
   check?: { sender: PacketNode | null; sentAt: string } | null;
+  /** The hops of the earliest copy; `null` when it was not flooded. */
+  firstHops?: number | null;
+  /** The node an announcement names, when the Grid serves that node. */
+  sender?: PacketNode | null;
+  /** The text of a message on a public channel; `null` for every other packet. Worded in `mesh-messages.ts`. */
+  message?: { channel: string; text: string; senderName: string; sentAt: string; corroboratedBy: number } | null;
 };
 export type Hop = { prefix: string; candidates: number; node: PacketNode | null };
 export type Copy = { radio: PacketNode; heardAt: string; hops: number | null; path: Hop[]; snr: number; rssi: number; late: boolean; timesHeard: number };
@@ -387,4 +394,4 @@ export function packetFailure(error: unknown): { title: string; text: string; mi
 }
 
 /** Said once on the page: what a row is, and what is deliberately absent. */
-export const ABOUT = "Broadcasts SIERRA's gateway radios received: when, what kind, and the repeaters each came through. Not the text and not the sender: Grid holds neither and never guesses one. Messages addressed to one node (direct messages and their replies) are not listed at all.";
+export const ABOUT = "Broadcasts SIERRA's gateway radios received: when, what kind, and the repeaters each came through. A message on a public channel is shown with its text and the name its sender typed, which nobody verifies. No other packet has content here, and a sender is never guessed. Messages addressed to one node (direct messages and their replies) are not listed at all.";

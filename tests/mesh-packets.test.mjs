@@ -23,14 +23,15 @@ test("times are 24-hour Pacific to the second, and a day is named for the list's
 test("a kind is said in plain words, and one this page does not know is still a packet", () => {
   assert.equal(kindWords("ADVERT").label, "Node announcement");
   assert.equal(kindWords("CHANNEL_TEXT").label, "Channel message");
-  assert.match(kindWords("CHANNEL_TEXT").gloss, /not stored/);
+  assert.match(kindWords("CHANNEL_TEXT").gloss, /shown only for the public channels the Grid publishes; any other channel's is not held/);
   assert.equal(kindWords("SOMETHING_NEW").label, "Broadcast packet");
   // The filter's entries are written out, not made by adding an s.
   assert.deepEqual(PACKET_KINDS.map((k) => kindWords(k).filter), ["Node announcements", "Channel messages", "Channel data", "Radio checks"]);
 });
 
 test("what a row is and what is absent is said in one statement", () => {
-  assert.match(ABOUT, /Not the text and not the sender: Grid holds neither and never guesses one\./);
+  assert.match(ABOUT, /A message on a public channel is shown with its text and the name its sender typed, which nobody verifies\./);
+  assert.match(ABOUT, /No other packet has content here, and a sender is never guessed\./);
   assert.match(ABOUT, /Messages addressed to one node \(direct messages and their replies\) are not listed at all\./);
 });
 

@@ -123,3 +123,26 @@ test("llms.txt says what a scriptless fetch gets, where the live data is, and ho
   }
   assert.ok(!llmsTxt().includes("in this build"), "no count when the build did not read one");
 });
+
+test("messages, gateway reach and packets are not indexed, and neither the sitemap nor llms.txt names them", () => {
+  for (const id of ["messages", "reach", "packets"]) {
+    const view = viewFor(id);
+    assert.equal(view.id, id);
+    assert.equal(pageMeta[id].index, false, id);
+    assert.equal(viewHead(view).robots, "noindex", id);
+    assert.equal(pageMeta[id].dataset, undefined, `${id} is not offered as a dataset`);
+    assert.ok(!sitemapEntries().some((entry) => entry.path === view.path), `${id} is not in the sitemap`);
+    assert.ok(!llmsTxt().includes(view.path), `${id} is not in llms.txt`);
+  }
+  // Each still names the JSON it is drawn from, for a reader that wants the data.
+  assert.deepEqual(pageMeta.messages.data.map((d) => d.path), ["/api/v1/mesh/messages", "/api/v1/mesh/delivery"]);
+  assert.deepEqual(pageMeta.reach.data.map((d) => d.path), ["/api/v1/mesh/heard-from", "/api/v1/mesh/advert-reach", "/api/v1/mesh/reach-of"]);
+});
+
+test("the build reads no message, no name and no gateway's record: nothing of them can be prerendered", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const file of ["../src/lib/build/snapshot.ts", "../src/lib/prerender-model.ts", "../src/pages/[...view].astro"]) {
+    const source = await readFile(new URL(file, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /listMeshMessages|listMeshPackets|getMeshHeardFrom|getMeshAdvertReach|getMeshReachOf|api\/v1\/mesh\/(messages|packets|heard-from|advert-reach|reach-of)/, file);
+  }
+});

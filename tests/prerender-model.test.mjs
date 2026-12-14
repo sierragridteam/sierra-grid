@@ -295,6 +295,21 @@ test("Packets heard prerenders what it lists and nothing that depends on when it
   const [about] = staticSections("packets", empty());
   assert.equal(about.entries.length, 0);
   const text = `${about.title} ${about.lead} ${about.note}`;
-  assert.match(text, /text is not stored and its sender is not known; packets addressed to one node are not listed/);
+  assert.match(text, /A message on a public channel is shown with its text; no other packet has content here\. A sender is never guessed, and packets addressed to one node are not listed\./);
   assert.ok(!/\b(now|today|currently|ago|\d{4})\b/i.test(text), text);
+});
+
+test("the messages and reach pages prerender what they are, and no message, name or node", () => {
+  for (const id of ["messages", "reach"]) {
+    const sections = staticSections(id, empty());
+    assert.equal(sections.length, 1);
+    assert.equal(sections[0].entries.length, 0, `${id} lists nothing`);
+    const text = `${sections[0].title} ${sections[0].lead} ${sections[0].note}`;
+    assert.ok(!/\b(now|today|currently|ago|\d{4})\b/i.test(text), text);
+  }
+  const text = staticSections("messages", empty()).map((s) => `${s.lead} ${s.note}`).join(" ");
+  assert.match(text, /No message is reproduced here\./);
+  assert.match(text, /is not verified/);
+  assert.match(text, /Private channels and direct messages are never published\./);
+  assert.match(staticSections("reach", empty())[0].lead, /It is one way: what a gateway heard, not what it can reach\./);
 });
