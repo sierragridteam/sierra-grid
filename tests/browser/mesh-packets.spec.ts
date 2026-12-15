@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { answer, fromApi } from "./api-origin";
-import { mockMesh, ridge as mockRidge } from "./mesh-mock";
+import { json, mockMesh, packetsAnswer, ridge as mockRidge } from "./mesh-mock";
 
 /**
  * Packets heard (/mesh/packets/): the list is the API's own today; what a
@@ -298,4 +298,38 @@ test("the Mesh page leads to Packets heard, and it says what it is without JavaS
   expect(body).toContain("/api/v1/mesh/packets");
   expect(body).toMatch(/<meta name="robots" content="noindex"/);
   expect(await (await request.get("/sitemap.xml")).text()).not.toContain("/mesh/packets/");
+});
+
+test("older packets are not read by themselves while the list is hidden, and only a few in a row while it is shown", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockMesh(page);
+  // A record that never ends, two packets a page: the end of the list is always in view.
+  let calls = 0;
+  await page.route(LIST, (route) => {
+    const n = calls++, base = packetsAnswer();
+    return json(route, { ...base, truncated: true, nextBefore: `cursor-${n}`, packets: base.packets.slice(0, 2).map((p, i) => ({ ...p, hash: (0xb000 + n * 2 + i).toString(16).padStart(16, "0"), firstHeardAt: new Date(Date.now() - (n * 2 + i + 1) * 60_000).toISOString() })) });
+  });
+  // A phone with a packet open shows no list: nothing older is asked for, however long the packet stays open.
+  await page.goto("/mesh/packets/?packet=00000000000000a1"); await ready(page);
+  await expect(page.locator("#packet-detail .record-header__title")).not.toHaveText("Reading this packet…", { timeout: 30000 });
+  await expect(page.locator(".browser-results")).toBeHidden();
+  await page.waitForTimeout(4000);
+  expect(calls, "only the first page was read").toBe(1);
+  // Back at the list, a few pages are read to fill the screen, then it waits.
+  await page.getByRole("link", { name: "Close this packet" }).click();
+  await expect(page.locator(".browser-results")).toBeVisible();
+  await expect.poll(() => calls).toBe(6);
+  await page.waitForTimeout(3000);
+  expect(calls, "no more than five pages in a row without the reader").toBe(6);
+  await expect(page.getByRole("button", { name: "Load older packets" })).toBeEnabled();
+  // Opening a packet again changes nothing, and a click reads one page.
+  await page.locator("#packet-rows .packet-row").first().click();
+  await expect(page.locator(".browser-results")).toBeHidden();
+  await page.waitForTimeout(2000);
+  expect(calls).toBe(6);
+  await page.getByRole("link", { name: "Close this packet" }).click();
+  await page.getByRole("button", { name: "Load older packets" }).click();
+  await expect.poll(() => calls).toBeGreaterThan(6);
+  await page.waitForTimeout(3000);
+  expect(calls, "a click starts a bounded run, not an endless one").toBeLessThanOrEqual(12);
 });
