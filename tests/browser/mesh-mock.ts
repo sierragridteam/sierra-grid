@@ -67,6 +67,30 @@ export const reachOfAnswer = (node: typeof ridge, over: Record<string, unknown> 
 
 /** Invented positions in the foothills. The Harbor gateway and Cedar share none; the expired node has no report at all. */
 const POSITIONS: Record<string, [number, number]> = { [ridge.id]: [38.22, -120.42], [alder.id]: [38.3, -120.3], [birch.id]: [38.14, -120.36], [dogwood.id]: [38.36, -120.16], [elm.id]: [38.07, -120.53] };
+// ---- Packets heard: three invented packets and how each reached the gateways ----
+type Hop = { prefix: string; candidates: number; node: typeof ridge | null };
+const namedHop = (node: typeof ridge, bytes = 2): Hop => ({ prefix: keyOf(node).slice(0, bytes * 2), candidates: 1, node });
+const prefixHop = (prefix: string, candidates: number): Hop => ({ prefix, candidates, node: null });
+const copyOf = (radio: typeof ridge, path: Hop[] | null, minutes: number, over: Record<string, unknown> = {}) => ({ radio, heardAt: ago(minutes), hops: path ? path.length : null, path: path ?? [], snr: 9.5, rssi: -82, late: false, timesHeard: 1, ...over });
+const linksOf = (copies: ReturnType<typeof copyOf>[]) => copies.flatMap((c) => c.path.map((hop, i) => ({ from: hop, to: i + 1 < c.path.length ? c.path[i + 1] : { prefix: keyOf(c.radio).slice(0, 4), candidates: 1, node: c.radio }, copies: 1, samePrefix: false, toReceiver: i + 1 === c.path.length })));
+const packetOf = (hash: string, kind: string, minutes: number, copies: ReturnType<typeof copyOf>[], over: Record<string, unknown> = {}) => {
+  const hops = copies.map((c) => c.hops).filter((h): h is number => h !== null);
+  return { hash, firstHeardAt: ago(minutes), kind, route: hops.length ? "FLOOD" : "DIRECT", receivers: copies.length, maxHops: hops.length ? Math.max(...hops) : null, firstHops: copies[0]?.hops ?? null, copiesCapped: false, check: null, sender: null, message: null, ...over };
+};
+const said = { channel: "Public", text: "Radio check from the ridge, anyone copy?", senderName: "Tester 1", sentAt: ago(6), corroboratedBy: 1 };
+/** A message one gateway heard while the other was not listening; an announcement two heard and one, listening, did not; data that was not repeated. */
+export const packetDetails = () => {
+  const message = [copyOf(ridge, [namedHop(alder), prefixHop("e1", 4), namedHop(birch), prefixHop("9d", 0)], 6, { snr: 11.75, rssi: -41 })];
+  const advert = [copyOf(ridge, [namedHop(cedar), prefixHop("e1", 2)], 12), copyOf(harbor, [namedHop(cedar), prefixHop("7f", 1), namedHop(elm), prefixHop("e1", 2), namedHop(alder)], 11, { late: true, timesHeard: 3, snr: -1.5, rssi: -112 })];
+  const data = [copyOf(ridge, null, 20)];
+  return [
+    { packet: packetOf("00000000000000a1", "CHANNEL_TEXT", 6, message, { message: said }), copies: message, notHeard: [], unknown: [harbor], links: linksOf(message) },
+    { packet: packetOf("00000000000000a2", "ADVERT", 12, advert, { sender: dogwood }), copies: advert, notHeard: [summit], unknown: [], links: linksOf(advert) },
+    { packet: packetOf("00000000000000a3", "CHANNEL_DATA", 20, data), copies: data, notHeard: [], unknown: [], links: [] },
+  ];
+};
+export const packetsAnswer = () => ({ from: keptSince(), to: new Date().toISOString(), keptSince: keptSince(), packets: packetDetails().map((d) => d.packet), nextBefore: "", truncated: false, scanLimited: false, scope });
+
 /** The gateways are the relay's companions: the Mesh page lists them from their monitor readings. */
 const GATEWAYS = [ridge.id, harbor.id];
 const admin = () => ({
@@ -119,6 +143,11 @@ export async function mockMesh(page: Page, mocks: Mocks = {}) {
     const wanted = (url.searchParams.get("node") ?? "").replace("meshcore:", "");
     const node = [alder, birch, cedar, dogwood, elm, expired].find((n) => keyOf(n) === wanted);
     return node ? json(route, reachOfAnswer(node)) : json(route, { code: 5, codeName: "NOT_FOUND", message: "no such node", details: [] }, 404);
+  });
+  await page.route(at("/api/v1/mesh/packets"), (route) => json(route, packetsAnswer()));
+  await page.route((url) => /^\/api\/v1\/mesh\/packets\/[0-9a-f]{16}$/.test(url.pathname), (route) => {
+    const found = packetDetails().find((d) => new URL(route.request().url()).pathname.endsWith(d.packet.hash));
+    return found ? json(route, found) : json(route, { code: 5, codeName: "NOT_FOUND", message: "no such packet", details: [] }, 404);
   });
   // A node's own report (Events): the node, with no history, relations or links to speak of.
   const NODES = [ridge, harbor, alder, birch, cedar, dogwood, elm];

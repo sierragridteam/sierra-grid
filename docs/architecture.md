@@ -118,6 +118,15 @@ The sidebar keeps Mesh marked on all of them and the trail leads back
 own, none is indexed or in the sitemap or `llms.txt`, and the build reads none
 of their data: each prerenders a description only.
 
+**Labels, not sentences.** On every Mesh page a caveat is carried by the
+structure and a short label: a chip ("Not listening", "1 of 2", "Unverified"),
+a status, an empty cell. A page has at most one short line of caveat (under
+its title or in its footnote) and one folded "About this data" block
+(`ABOUT_DATA` in each model, `details.report-older`) for anything longer.
+No field has definition text under it, and a fact is on the page once. The
+rules below are unchanged; they are met by what is shown and what is left
+blank, not by a sentence beside each value.
+
 ### Messages on public channels
 
 `views/messages.ts`, every word from `mesh-messages.ts`. It lists
@@ -137,27 +146,28 @@ newest message leading, then every published channel with nothing listed.
   text (`nameText`, which node, gateway and channel names go through too). The
   view binds the result as a text node, isolated in direction (`<bdi>`).
   Nothing in a message becomes markup or a link, and that names are unverified
-  is said once above the list, not in every row.
-- **Copies are not confirmations.** "Heard by" is `receivers` (who has a copy
-  of the packet); "Same text reported by N gateways" is `corroboratedBy`, which
-  can be 1 or 0 and is then said plainly.
+  is said once under the title, not in every row. A text the page cut or
+  tidied is marked "Text cut" or "Text tidied".
+- **Copies are not confirmations.** The gateway named in a row is `receivers`
+  (who has a copy of the packet); "Same text · N gateways" is `corroboratedBy`
+  and is shown from two up. Zero is "Text source not listed"; one is the plain
+  case and has no badge.
 - **No gateway is said to have missed a message.** A gateway that is not named
   may not have been listening; the packet's page says which were.
 - **An empty channel is never "quiet".** `channelsEmpty` says it once for all
   the channels with nothing, after the conversation: "nothing recorded …
-  since" only when the window was read to its end while records were arriving,
-  and even then that it is no proof and that who was listening before the last
-  day is not shown; with a gateway not reporting, a record that is behind or
-  unchecked, an unread tail or a failed read, it says that instead and
-  concludes nothing.
+  since" only when the window was read to its end while records were arriving
+  (that it is no proof is in "About this data"); with a gateway not reporting,
+  a record that is behind or unchecked, an unread tail or a failed read, it
+  says that instead, in a few words, and concludes nothing.
 - **The list does not ask in a loop.** `olderStep` stops the automatic
   "load older" when the service names the place just asked for again (said as
   "not the whole record") or when a page adds no new message (then the reader
   asks, one request a press).
 
 Each message links to its packet (`?packet=&at=` on Packets heard), which is
-the drill-down: the path, the radios that were listening and did not hear it,
-and those that cannot be spoken for.
+the drill-down: the path, and a row for every gateway with its status (heard,
+no copy, not listening).
 
 ### What a gateway hears
 
@@ -173,7 +183,7 @@ list is both the gateways the monitors read (`mesh-monitors.ts` `radios`), so
 this page names every gateway the Mesh page lists, and where the nodes are.
 A key in `?gateway=` that no list names is not called a gateway: once all
 three are read, a node goes to its report and anything else to the list. One sentence of caveat sits under the title
-(`GATEWAY_LEAD`); the rest is the "How to read this" block (`HOW_TO_READ`).
+(`GATEWAY_LEAD`); the rest is the folded "About this data" block (`ABOUT_DATA`).
 
 Which gateways hear a node's announcements is about a node, so it is in the
 node's own report: `event-detail.ts` reads `/mesh/reach-of` once when a mesh
@@ -182,7 +192,7 @@ gateway leading to its page here. An old `/mesh/reach/?node=` link is sent to
 that report. `/mesh/advert-reach` is not read by any page.
 
 - **A row is a prefix, not a node.** A name is the service's inference, said
-  in "How to read this" and on each line. A line is drawn only for a row the
+  in "About this data"; an unnamed row carries "1 of N", "1 known" or "Unknown". A line is drawn only for a row the
   service names a node for and whose prefix could name one (`namesNode`: two
   bytes or more, one candidate), when that node and the gateway both share a
   position. Rows naming the same node are added up. Every other row is listed
@@ -225,18 +235,38 @@ pushes a history entry without a navigation, as the report browser does.
 
 What the page may say is narrow, and the model holds it:
 
+The open packet is laid out as an Events report is, from the same design
+system parts:
+
+1. `recordHeader`: the kind as a tag, and a title (`packetTitle`): a message's
+   text (at most `TITLE_MAX` characters, the whole text then in the folded
+   details), "Announcement from …", "Radio check from …", or the kind. The
+   trail names it after the list (`paintTrail`; `page.ts` announces each time
+   it rewrites the trail with a `grid:trail` event, so the crumb survives).
+2. One row of `stat` tiles: channel and name ("Unverified") for a message,
+   first heard, and "Reached" (`packetReach`): the gateway when one was
+   listening, else "N of M gateways", with chips for gateways not listening.
+3. "Path", once, as a DS `timeline` (`pathSteps`): sender, each hop, the
+   gateway. The same in one line is the list's accessible name.
+4. "Gateways", a table with a row per gateway (`gatewayRows`): status (Heard,
+   Heard late, No copy, Not listening), hops, time, signal, last hop. With two
+   or more copies a row's button shows that gateway's path in (3).
+5. Folded "Packet details" (id, kind, how sent, longest path, every hop
+   recorded, the JSON) and folded "About this data".
+
 - A packet is its time, kind and id. The one content is the text of a message
-  on a public channel (`packet.message`), shown on its row and at the head of
-  the open packet with the name its sender typed, worded as the messages page
-  words it. No sender is guessed (an announcement names its own node), and
-  packets addressed to one node are not listed; the page says so once.
+  on a public channel (`packet.message`), shown on its row and as the open
+  packet's title with the name its sender typed. No sender is guessed (an
+  announcement names its own node, a radio check its sending radio; otherwise
+  the first step is "Sender · Unknown"), and packets addressed to one node are
+  not listed.
 - A repeater on a path is the key prefix the packet carries. It has a name
-  only when the API names it (`node` with one candidate); otherwise it is "1
-  of N" nodes sharing the prefix.
-- `notHeard` radios were listening and have no copy; `unknown` ones are
-  listed apart as unknown, never as a miss.
-- With one radio listening, the answer is the way to that radio and says
-  nothing of coverage. `maxHops` above the copies' hops is a later repeat.
+  only when the API names it (`node` with one candidate); otherwise it is the
+  prefix with "1 of N", "1 known" or "Unknown" (`hopWords`).
+- `notHeard` gateways were listening and have no copy ("No copy"); `unknown`
+  ones are "Not listening", never a miss, and are left out of "N of M".
+- A gateway without a copy has no hops, time or signal: the cells are blank,
+  never zero. `maxHops` above the copies' hops is a later repeat.
 - Which radios are reporting comes from `/api/v1/mesh/delivery`. When no
   record has arrived for 20 minutes the page says since when and gives no
   count of radios (nor "N of M" in a row), and an empty
@@ -251,7 +281,7 @@ What the page may say is narrow, and the model holds it:
   (`scanLimited`): five are followed for one step, then the page says "none
   found so far" and waits for a click ("Keep looking further back").
 - A row's hops are `maxHops`, the most any recorded copy took, so the row
-  says "up to N"; the open packet leads with each radio's first copy. The
+  says "up to N"; the open packet shows each gateway's first copy. The
   list has no first-copy figure to show instead.
 - The list does not refresh by itself (a few packets arrive a minute and the
   rows would move); "Check for newer" reads the head again, and a list it

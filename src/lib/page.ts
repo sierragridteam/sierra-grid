@@ -130,6 +130,8 @@ async function run({ root: next, signal }: PageContext) {
       /* A return trail is optional; deep links work independently. */
     }
     trail.hidden = !trail.childNodes.length;
+    // A view that adds its own crumb (an open packet) puts it back after the frame has written the trail.
+    next.dispatchEvent(new Event("grid:trail"));
   };
   renderTrail();
   next.addEventListener(

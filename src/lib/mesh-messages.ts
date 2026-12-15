@@ -117,11 +117,9 @@ export function plainText(value: unknown, max = TEXT_MAX): string {
   const tidy = tidyText(value, max);
   return tidy.cut ? tidy.text + CUT_MARK : tidy.text;
 }
-/** What a message says of itself when the page changed it; "" when it is as typed. */
+/** A message's label when the page changed it; "" when it is as typed. What the labels mean is in `ABOUT_DATA`. */
 export const tidyNote = (text: Tidy, nameChanged = false) =>
-  text.cut ? "This page shows only the start of the text: it is longer than a message can be."
-  : text.tidied ? "This page tidied the text (stacked marks removed or lines joined): it is not exactly as typed."
-  : nameChanged ? "This page shortened the name: it is not exactly as typed." : "";
+  text.cut ? "Text cut" : text.tidied ? "Text tidied" : nameChanged ? "Name shortened" : "";
 /**
  * A name on one line: a sender's, a node's, a gateway's, a channel's. All of
  * them are typed by somebody into a radio, so all get the same guard, and one
@@ -154,29 +152,28 @@ export type MessageView = {
   text: string;
   /** The page shows only the start of the text. */
   textCut: boolean;
-  /** Said under the message when the page changed its text or name; "" when both are as typed. */
+  /** A short label when the page changed its text or name; "" when both are as typed. */
   tidied: string;
   /** How far the first copy came: "6 hops", "Direct". */
   hops: string;
-  /** Which gateways have a copy, each with its own hops. */
+  /** The gateway that has a copy, or how many do. */
   heardBy: string;
-  /** How many gateways reported this wording. `weak` when it rests on one host or none. */
+  /** A label for how many gateways reported this wording; none for the ordinary one. `weak` when it rests on one host or none. */
   wording: { text: string; weak: boolean };
-  /** Said only when the sender's clock is far from when the message was heard. */
+  /** A label only when the sender's clock is far from when the message was heard. */
   clock: string;
 };
 export function messageView(m: Message): MessageView {
   const sender = senderWords(m.senderName), text = tidyText(m.text);
-  const each = m.receivers.map((r) => `${r.radio.name || "A gateway without a name"}${r.hops === null || r.hops === undefined ? "" : r.hops === 0 ? ", directly" : ` after ${plural(r.hops, "hop")}`}${r.late ? " (late)" : ""}`);
-  // One gateway: its hops are the first copy's, already said. Several: each has its own.
-  const heardBy = !each.length ? "No listed gateway's copy is given" : each.length === 1 ? `Heard by ${m.receivers[0].radio.name || "a gateway without a name"}${m.receivers[0].late ? " (late)" : ""}` : `Heard by ${each.length} gateways: ${each.join("; ")}`;
+  // One gateway is named; several are counted, and the packet's page names each with its own hops.
+  const first = m.receivers[0];
+  const heardBy = !first ? "No copy listed" : m.receivers.length === 1 ? `${first.radio.name || "A gateway without a name"}${first.late ? " (late)" : ""}` : plural(m.receivers.length, "gateway");
   const n = m.corroboratedBy;
-  const wording = n >= 2 ? { text: `Same text reported by ${n} gateways`, weak: false }
-    : n === 1 ? { text: "Text reported by one gateway", weak: true }
-    : { text: "No listed gateway reported this text itself", weak: true };
+  // One gateway reporting the text is the ordinary case and gets no label.
+  const wording = n >= 2 ? { text: `Same text · ${n} gateways`, weak: false } : n === 1 ? { text: "", weak: true } : { text: "Text source not listed", weak: true };
   const sent = ms(m.sentAt), heard = ms(m.firstHeardAt);
   const clock = Number.isFinite(sent) && Number.isFinite(heard) && Math.abs(sent - heard) > CLOCK_SKEW_MS
-    ? `The sender's radio dated it ${new Date(sent).getUTCFullYear() < 2025 ? "with a clock that was not set" : dayAndMinute(sent)}; the time shown is when it was heard.` : "";
+    ? (new Date(sent).getUTCFullYear() < 2025 ? "Sender clock not set" : `Sender clock: ${dayAndMinute(sent)}`) : "";
   return {
     key: messageKey(m), hash: m.hash, at: m.firstHeardAt, time: packetClock(m.firstHeardAt), day: packetDay(m.firstHeardAt),
     sender: sender.name, senderGiven: sender.given, text: text.text || "(no readable text)", textCut: text.cut, tidied: tidyNote(text, nameChanged(m.senderName)),
@@ -256,7 +253,7 @@ export const STUCK = "The service gave the same place to continue from twice, so
 /** Under the last message once nothing older remains in the window read. */
 export function listEnd(s: ListState): string {
   const since = sinceOf(s);
-  return s.more || !s.count || !since ? "" : `That is every message recorded ${since}. Older ones have been removed from the record.`;
+  return s.more || !s.count || !since ? "" : `Every message recorded ${since}.`;
 }
 /**
  * What channels with nothing listed mean, said once for all of them. Never
@@ -269,18 +266,16 @@ export function listEnd(s: ListState): string {
 export function channelsEmpty(channels: string[], s: ListState): { title: string; text: string; known: boolean } {
   const names = list(channels.map((c) => nameText(c, CHANNEL_MAX) || "a channel without a name"));
   const title = `Nothing listed on ${names}`;
-  if (s.failed) return { title, known: false, text: "The messages could not be read, so nothing is said about " + (channels.length === 1 ? "this channel." : "these channels.") };
-  if (s.more) return { title: `Nothing on ${names} so far`, known: false, text: "Only the newest part of the record has been read. Older messages have not been looked at, so this is not “none on record”." };
-  if (s.stream === "loading") return { title, known: false, text: "Checking whether the gateways' record is current…" };
-  if (s.stream === "unknown") return { title, known: false, text: "Whether the gateways are reporting could not be checked, so an empty channel here does not mean nothing was sent." };
-  if (s.stream !== "current") return { title, known: false, text: "The gateways' record is not current, so an empty channel here does not mean nothing was sent." };
+  if (s.failed) return { title, known: false, text: "The messages could not be read." };
+  if (s.more) return { title: `Nothing on ${names} so far`, known: false, text: "Older messages have not been read." };
+  if (s.stream === "loading") return { title, known: false, text: "Checking the gateways' record…" };
+  if (s.stream === "unknown") return { title, known: false, text: "Whether the gateways are reporting could not be checked." };
+  if (s.stream !== "current") return { title, known: false, text: "The gateways' record is not current." };
   const since = sinceOf(s);
-  if (!since) return { title, known: false, text: "The service did not say what period it read, so nothing is concluded from an empty channel." };
-  const before = "Which gateways were listening before the last day is not shown here.";
-  if (s.quiet > 0)
-    return { title: `Nothing recorded on ${names} ${since}`, known: false,
-      text: `${plural(s.quiet, "gateway")} ${s.quiet === 1 ? "is" : "are"} not reporting now, and what ${s.quiet === 1 ? "it" : "they"} would have heard is unknown. ${before} This is only what was recorded.` };
-  return { title: `Nothing recorded on ${names} ${since}`, known: true, text: `That is what the gateways recorded while they were listening. ${before} It is not proof that nobody used ${channels.length === 1 ? "the channel" : "these channels"}.` };
+  if (!since) return { title, known: false, text: "The period read is not known." };
+  if (s.quiet > 0) return { title: `Nothing recorded on ${names} ${since}`, known: false, text: `${plural(s.quiet, "gateway")} not reporting now.` };
+  // What an empty channel does not prove is said once, in `ABOUT_DATA`.
+  return { title: `Nothing recorded on ${names} ${since}`, known: true, text: "" };
 }
 /** One channel's, for a list filtered to it. */
 export const channelEmpty = (channel: string, s: ListState) => channelsEmpty([channel], s);
@@ -308,14 +303,15 @@ export function recordWarning(rep: Reporting, about: "messages" | "reach" = "mes
     : "No gateway radio is sending what it hears, or reporting is switched off. A gateway with nothing here is not a gateway that hears nobody.";
 }
 
-/** Said once on the page: what is listed, whose words these are, and what is never here. */
-export const ABOUT = "Text messages SIERRA's gateway radios heard on the public channels, newest first. A name is whatever the sender typed into their radio: nobody verifies it, and it proves nothing about who sent a message.";
-export const NAMES_NOTE = "Names and text are shown as typed, unless a message says this page shortened or tidied it. A name is not verified.";
+/** Under the title: what is listed, and the page's one caveat. */
+export const ABOUT = "Public-channel messages SIERRA's gateway radios heard, newest first. Names are as typed, unverified.";
 /** Beside a text the page cut: visible words, and the rest for a screen reader. */
 export const CUT_NOTE = { label: "cut here", more: ": the rest of this text is not shown" };
-export const HOW_TO_READ: { term: string; text: string }[] = [
-  { term: "Hops", text: "How many repeaters passed the first copy on before a gateway heard it. “Direct” is none." },
-  { term: "Heard by", text: "The gateways that recorded a copy of the packet. A gateway that is not named may not have been listening; the packet's page says which were listening and have no copy." },
-  { term: "Same text", text: "How many gateways reported this wording themselves. A message reported by one gateway rests on that one host." },
-  { term: "Not here", text: "Private channels and direct messages are never published. Nor is anything no gateway heard, or anything older than about 7 days." },
+/** Everything longer than a label, said once and kept folded on the page. */
+export const ABOUT_DATA: string[] = [
+  "A name is whatever the sender typed into their radio. Nobody verifies it, and it proves nothing about who sent a message.",
+  "Hops: how many repeaters passed the first copy on before a gateway heard it. The gateway named has a copy; one that is not named may not have been listening, and the packet's page says which.",
+  "“Same text” counts the gateways that reported this wording themselves. Without it, the text rests on one gateway's host.",
+  "A message is here only if a gateway heard it, and nothing is recorded while a gateway's host is using it. An empty channel is not proof nobody used it. Private channels and direct messages are never published, and the record is kept about 7 days.",
+  "“Text cut”, “Text tidied” and “Name shortened” mark what this page changed: an over-long text, stacked marks or many lines, an over-long name.",
 ];
