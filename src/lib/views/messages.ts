@@ -18,7 +18,7 @@ import { badge, callout, card, moreLink, segmented } from "@sierragridteam/desig
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
 import { reporting, type Delivery, type Read } from "../mesh-packets";
 import {
-  ABOUT, HOW_TO_READ, NAMES_NOTE, NO_CHANNELS, CHANNEL_MAX, CUT_NOTE, STUCK, channelsEmpty, gatewayLine, nameText, olderStep, groupByChannel, listCount, listEnd, messageKey, messageView, recordWarning,
+  ABOUT, ABOUT_DATA, NO_CHANNELS, CHANNEL_MAX, CUT_NOTE, STUCK, channelsEmpty, gatewayLine, nameText, olderStep, groupByChannel, listCount, listEnd, messageKey, messageView, recordWarning,
   type ListState, type Message,
 } from "../mesh-messages";
 
@@ -107,7 +107,7 @@ export async function mount(ctx: Context) {
     const options = [{ value: "", label: "Every channel" }, ...channels.map((c) => ({ value: c, label: channelName(c) }))];
     const heard = groups.filter((g) => g.messages.length), empty = groups.filter((g) => !g.messages.length).map((g) => g.channel);
     return html`
-      ${pageHero({ kicker: "SIERRA mesh · public channels", title: "Messages on public channels", lead: ABOUT })}
+      ${pageHero({ title: "Messages on public channels", lead: ABOUT })}
       ${warning ? html`<div class="messages-warning">${callout(warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
       <div class="columns columns--wide-narrow messages-layout">
         <section class="messages-main" aria-label="Messages">
@@ -117,10 +117,9 @@ export async function mount(ctx: Context) {
             ${s.readAt ? html`<button type="button" class="filter-reset" ?disabled=${s.refreshing || s.loadingMore} @click=${() => void refresh()}>${s.refreshing ? "Reading…" : "Check for newer"}</button>` : nothing}
           </div>
           ${s.loading && !s.messages.length ? html`<div aria-hidden="true">${[0, 1, 2, 3, 4].map(() => html`<div class="skeleton skeleton--row"></div>`)}</div>` : nothing}
-          ${s.failed && !s.messages.length ? callout(html`<p>Nothing here says what was or was not said on any channel.</p><button class="btn btn--outline" data-retry>Try again</button>`, { tone: "brass" })
+          ${s.failed && !s.messages.length ? html`<p><button class="btn btn--outline" data-retry>Try again</button></p>`
             : s.failed ? html`<p class="meta" role="status">Newer messages could not be read; the conversation is as of ${fmt(s.readAt)}.</p>` : nothing}
           ${!s.loading && !s.failed && s.channels !== null && !channels.length && !s.messages.length ? html`<div class="browser-empty"><h2>${NO_CHANNELS.title}</h2><p>${NO_CHANNELS.text}</p></div>` : nothing}
-          ${s.messages.length ? html`<p class="meta messages-names">${NAMES_NOTE}</p>` : nothing}
           ${s.loading && !s.messages.length ? nothing : repeat(heard, (g) => g.channel, (g) => channelView(g.channel, g.messages, listState))}
           ${s.loading && !s.messages.length ? nothing : emptyChannels(empty, listState, s.failed, !heard.length)}
           ${s.stuck ? html`<p class="meta messages-stuck" role="status">${STUCK}</p>` : nothing}
@@ -131,12 +130,11 @@ export async function mount(ctx: Context) {
         </section>
         <aside class="messages-aside" aria-label="About these messages">
           ${card({ variant: "panel", title: "Who was listening", kicker: "Gateway radios", as: "section", actions: moreLink(stateUrl({ ...changeView(state, "reach"), node: "", compare: "", timeExplicit: false }), "What the gateways hear") },
-            html`<p id="message-gateways">${gatewayLine(rep)}</p><p class="meta">A message is here only if a gateway heard it. Nothing is recorded while a gateway's host is using it.</p>`)}
-          ${card({ variant: "panel", title: "How to read a message", as: "section" },
-            html`<dl class="messages-key">${HOW_TO_READ.map((k) => html`<div><dt>${k.term}</dt><dd>${k.text}</dd></div>`)}</dl>`)}
+            html`<p id="message-gateways">${gatewayLine(rep)}</p>`)}
+          <details class="report-older messages-about"><summary>About this data</summary>${ABOUT_DATA.map((line) => html`<p>${line}</p>`)}</details>
         </aside>
       </div>
-      <p class="meta messages-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}. The conversation does not refresh by itself; “Check for newer” reads it again.` : s.failed ? "" : "Reading the messages…"} What the gateway radios heard is not everything that was sent.</p>`;
+      <p class="meta messages-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}.` : s.failed ? "" : "Reading the messages…"}</p>`;
   }, { signal });
 
   /** A channel's name as shown: the service's, and still one line of bounded length. */
@@ -166,12 +164,11 @@ export async function mount(ctx: Context) {
             <p class="message__text" dir="auto">${v.text}${v.textCut ? html`<span class="text-cut" dir="ltr">${CUT_NOTE.label}<span class="sr-only">${CUT_NOTE.more}</span></span>` : nothing}</p>
             <p class="message__meta">
               <span class="message__hops">${v.hops}</span>
-              <span>${v.heardBy}</span>
-              ${v.wording.weak ? html`<span>${v.wording.text}</span>` : badge(v.wording.text, { tone: "ok" })}
+              <span class="message__heard">${v.heardBy === "No copy listed" ? nothing : html`<span class="sr-only">heard by </span>`}${v.heardBy}</span>
+              ${!v.wording.text ? nothing : badge(v.wording.text, v.wording.weak ? { tone: "muted", dot: false } : { tone: "ok" })}
+              ${[v.clock, v.tidied].filter(Boolean).map((label) => html`<span class=${label === v.tidied ? "message__tidied" : "message__clock"}>${badge(label, { tone: "muted", dot: false })}</span>`)}
               <a class="message__packet" href=${packetUrl(v)}>Its path<span class="sr-only"> to the gateways, packet ${v.hash}</span></a>
             </p>
-            ${v.clock ? html`<p class="message__meta">${v.clock}</p>` : nothing}
-            ${v.tidied ? html`<p class="message__meta message__tidied">${v.tidied}</p>` : nothing}
           </div>
         </li>`;
       })}</ol>

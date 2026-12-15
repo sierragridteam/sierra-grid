@@ -22,7 +22,7 @@ import { strengthTone } from "../mesh-fleet";
 import { radios } from "../mesh-monitors";
 import { recordWarning } from "../mesh-messages";
 import {
-  ABOUT, GATEWAY_LEAD, GATEWAY_TITLE, HOW_TO_READ, NONE_REPORTING, NOT_IDENTIFIED, PREFIXES_SHOWN, SWITCH_MAX, answerWords, drawnText, gatewayChoices, gatewayPage, heardFromView, mapFeatures, noGatewaysText, nodeKey, placeIndex, readWithRetry, windowText,
+  ABOUT, ABOUT_DATA, GATEWAY_LEAD, GATEWAY_TITLE, NONE_REPORTING, NOT_IDENTIFIED, PREFIXES_SHOWN, SWITCH_MAX, answerWords, drawnText, gatewayChoices, gatewayPage, heardFromView, mapFeatures, noGatewaysText, nodeKey, placeIndex, readWithRetry, windowText,
   type Answer, type GatewayHears, type HeardFrom, type HeardPrefix, type Monitored, type Placed,
 } from "../mesh-reach";
 
@@ -109,7 +109,7 @@ export async function mount(ctx: Context) {
     if (!gateway) {
       const none = s.heard.state === "ready" && !choices.length ? noGatewaysText({ record: s.delivery.state, monitors, current: !warning }) : "";
       return html`
-        ${pageHero({ kicker: "SIERRA mesh · gateway radios", title: "What the gateways hear", lead: ABOUT })}
+        ${pageHero({ title: "What the gateways hear", lead: ABOUT })}
         ${warned}${state_}
         ${choices.length ? html`<ul class="reach-choices" id="reach-choices">${choices.map((c) => html`<li>
           <a class="reach-choice" href=${gatewayUrl(c.key)}><bdi>${c.name}</bdi></a>
@@ -121,7 +121,7 @@ export async function mount(ctx: Context) {
       // Not a gateway any list names. While a list is still being read nothing is said; once all are read the reader is sent on (above).
       const unknown = !settled && s.heard.state === "ready" && s.delivery.state !== "loading" && monitors !== "loading";
       return html`
-        ${pageHero({ kicker: "SIERRA mesh · gateway radio", title: GATEWAY_TITLE, lead: GATEWAY_LEAD })}
+        ${pageHero({ title: GATEWAY_TITLE, lead: GATEWAY_LEAD })}
         ${warned}${state_}
         ${unknown ? html`<div class="reach-statement" id="reach-statement"><h2>${NOT_IDENTIFIED.title}</h2><p>${NOT_IDENTIFIED.text}</p><p>${moreLink(gatewayUrl(""), "The gateways")}</p></div>` : nothing}`;
     }
@@ -130,7 +130,7 @@ export async function mount(ctx: Context) {
     // Positions are spoken of only once they are read: until then no badge, no "not drawn".
     const placed = s.places !== null && s.places.read !== "failed";
     return html`
-      ${pageHero({ kicker: "SIERRA mesh · gateway radio", title: page.title, lead: GATEWAY_LEAD })}
+      ${pageHero({ title: page.title, lead: GATEWAY_LEAD })}
       ${!others ? nothing : choices.length > SWITCH_MAX ? html`<p class="reach-switch reach-switch--link">${moreLink(gatewayUrl(""), "Another gateway")}</p>`
         : html`<div class="reach-switch">${segmented({ name: "reach-gateway", label: "Gateway", options: choices.map((c) => ({ value: c.key, label: c.name })), value: gateway, onChange: (value) => void navigate(gatewayUrl(value)) })}</div>`}
       ${warned}${state_}
@@ -145,32 +145,31 @@ export async function mount(ctx: Context) {
             <li><span class="mesh-key mesh-key--weight"></span>Thicker: more packets</li>
           </ul>
           <div id="reach-map" class="reach-map"></div>
-          ${s.places !== null ? html`<p class="meta" id="reach-drawn">${drawnText(g, s.places)}</p>` : nothing}
+          ${s.places !== null && drawnText(g, s.places) ? html`<p class="meta" id="reach-drawn">${drawnText(g, s.places)}</p>` : nothing}
           ${window_}
         </section>
         <aside class="reach-aside" aria-label="What this gateway hears">
           ${heardCard(g, placed)}
         </aside>
       </div>` : nothing}
-      ${card({ variant: "panel", title: "How to read this", as: "section", class: "reach-how" },
-        html`<dl class="messages-key reach-key">${HOW_TO_READ.map((k) => html`<div><dt>${k.term}</dt><dd>${k.text}</dd></div>`)}</dl>`)}
-      <p class="meta reach-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}. The figures cover whole hours and move on the hour.` : ""}</p>`;
+      <details class="report-older reach-about"><summary>About this data</summary>${ABOUT_DATA.map((line) => html`<p>${line}</p>`)}</details>
+      <p class="meta reach-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}.` : ""}</p>`;
   }, { signal });
 
-  const prefixRow = (p: HeardPrefix) => html`<li><span><code>${p.prefix}</code> ${p.packets.toLocaleString("en-US")} ${p.packets === 1 ? "packet" : "packets"}</span><span class="meta">${p.text}</span></li>`;
+  const chip = (text: string) => badge(text, { tone: "muted", dot: false });
+  const prefixRow = (p: HeardPrefix) => html`<li><span><code>${p.prefix}</code> ${p.packets.toLocaleString("en-US")} ${p.packets === 1 ? "packet" : "packets"}</span> ${chip(p.text)}</li>`;
   function heardCard(g: GatewayHears, placed: boolean) {
     const kicker = `${g.packets.toLocaleString("en-US")} ${g.packets === 1 ? "packet" : "packets"} in these hours`;
-    return card({ variant: "panel", title: "Repeaters heard directly", kicker, as: "section", class: "reach-gateway", actions: g.at || !placed ? nothing : badge("Not on the map", { tone: "muted", dot: false }) }, html`
+    return card({ variant: "panel", title: "Repeaters heard directly", kicker, as: "section", class: "reach-gateway", actions: g.at || !placed ? nothing : html`<span class="reach-offmap">${badge("Not on the map", { tone: "muted", dot: false })}</span>` }, html`
       ${g.nodes.length ? html`<ul class="reach-list reach-list--nodes">${g.nodes.map((n) => html`<li>
         <span class="mesh-cell"><span class="mesh-dot" style=${`--key: var(--chart-${strengthTone[n.strength]})`}></span><a class="reach-pick" href=${nodeReportUrl(state, nodeKey(n.id))}><bdi>${n.name}</bdi></a></span>
         <span>${n.packets.toLocaleString("en-US")} ${n.packets === 1 ? "packet" : "packets"}${n.signal ? ` · ${n.signal}` : ""}</span>
-        <span class="meta">last ${fmt(n.lastHeardAt)}${n.at || !placed ? "" : ` · not drawn: ${n.where}`}</span>
-      </li>`)}</ul>` : html`<p class="meta">No row of this gateway names a single repeater.</p>`}
-      ${g.prefixes.length ? html`<h3 class="reach-sub">Prefixes that name no single node</h3>
+        <span class="meta">last ${fmt(n.lastHeardAt)} ${n.at || !placed ? nothing : chip(n.where)}</span>
+      </li>`)}</ul>` : html`<p class="meta">No named repeater.</p>`}
+      ${g.prefixes.length ? html`<h3 class="reach-sub">Unnamed prefixes</h3>
         <ul class="reach-list reach-list--prefixes">${g.prefixes.slice(0, PREFIXES_SHOWN).map(prefixRow)}</ul>
         ${g.prefixes.length > PREFIXES_SHOWN ? html`<details class="report-older reach-more"><summary>Show ${g.prefixes.length - PREFIXES_SHOWN} more</summary><ul class="reach-list reach-list--prefixes">${g.prefixes.slice(PREFIXES_SHOWN).map(prefixRow)}</ul></details>` : nothing}` : nothing}
-      ${g.fromSender ? html`<p class="meta reach-sender">${g.fromSender.packets.toLocaleString("en-US")} more ${g.fromSender.packets === 1 ? "packet" : "packets"} came straight from a sender, who is never known.</p>` : nothing}
-      ${g.truncated ? html`<p class="meta">The service lists a gateway's 50 busiest rows; this one has more.</p>` : nothing}`);
+      ${g.fromSender || g.truncated ? html`<p class="meta reach-sender">${g.fromSender ? `${g.fromSender.packets.toLocaleString("en-US")} direct from senders` : ""} ${g.truncated ? chip("Top 50") : nothing}</p>` : nothing}`);
   }
 
   // ---- The map: one instance; new data updates its source ----

@@ -46,58 +46,48 @@
 }
 @media (max-width: 1099px) { .packets-browser:not(.has-selection) .browser-selection { display: none; } }
 
-/* The open packet. */
-.packet-detail { display: grid; gap: var(--space-5); min-width: 0; }
-.packet-how { display: grid; gap: var(--space-3); max-width: 60ch; color: var(--ink-secondary); }
-.packet-how > * { margin: 0; }
-.packet-how h2 { color: var(--ink-strong); }
+/* The open packet: a record header, a row of facts, then the report's own blocks (event-browser.css). */
+.packet-detail { display: grid; gap: var(--space-4); min-width: 0; }
 .packet-detail > * { margin: 0; min-width: 0; }
-.packet-answer { display: grid; gap: var(--space-2); max-width: 75ch; }
-.packet-answer p { margin: 0; }
-.packet-answer p + p { color: var(--ink-secondary); font-size: var(--fs-ui); }
-.packet-key { max-width: 75ch; }
-.packet-copy { display: grid; gap: var(--space-3); min-width: 0; padding-block: var(--space-4); border-top: var(--border-soft); }
-.packet-copy:first-of-type { border-top: 0; padding-top: 0; }
-.packet-copy > * { margin: 0; min-width: 0; }
-.packet-copy__name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); font-family: var(--font-ui); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.packet-gloss { display: block; margin-top: 2px; color: var(--ink-secondary); font-size: var(--fs-small); font-weight: var(--fw-regular); max-width: 60ch; }
-.packet-id { overflow-wrap: anywhere; }
-
-/* The path: sender, each repeater, the radio. Boxes wrap; a short rule joins each to the one before,
-   so the order holds across lines without arrows a screen reader would read out. */
-.packet-path { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: 0; padding: 0; list-style: none; }
-.packet-step { position: relative; display: grid; align-content: center; justify-items: center; gap: 1px; min-width: 3.75rem; min-height: 3.25rem; padding: var(--space-3) var(--space-2) var(--space-1); border: var(--border); border-radius: var(--radius); background: var(--surface-card); text-align: center; }
-.packet-step + .packet-step::before { content: ""; position: absolute; top: 50%; right: 100%; width: var(--space-3); border-top: var(--border-w) solid var(--line-control); }
-.packet-step + .packet-step::after { content: ""; position: absolute; top: 50%; right: calc(100% + 1px); width: 5px; height: 5px; border-top: var(--border-w) solid var(--line-control); border-right: var(--border-w) solid var(--line-control); transform: translateY(-50%) rotate(45deg); transform-origin: center; margin-top: 0; }
-.packet-step { max-width: 100%; }
-/* A node's name is whatever its owner typed: one long unbroken word must wrap inside its box, its heading and its line. */
-.packet-step__label, .packet-copy__name a, .packet-radios a, .packet-lasthops, .packet-hops__table td, .packet-detail .record-header__title, .packet-answer { overflow-wrap: anywhere; min-width: 0; }
-.packet-step__label { font-family: var(--font-mono); font-size: var(--fs-ui); font-weight: var(--fw-medium); color: var(--ink-strong); line-height: 1.2; }
-.packet-step__note { font-size: var(--fs-label); color: var(--ink-secondary); line-height: 1.2; }
-.packet-step__n { position: absolute; top: 2px; left: 3px; font-size: var(--fs-label); line-height: 1; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-/* Not known: an outline with nothing in it. Known ends (a named repeater, the radio that heard it): a ground. */
-.packet-step--sender { border-style: dashed; background: transparent; }
-.packet-step--sender .packet-step__label, .packet-step--receiver .packet-step__label, .packet-step.is-named .packet-step__label { font-family: var(--font-ui); font-weight: var(--fw-semibold); }
-.packet-step--sender.is-known { border-style: solid; background: var(--brand-green-tint); }
-.packet-step.is-named { background: var(--surface-raised); }
-.packet-step--receiver { border-color: var(--brand-green); background: var(--brand-green-tint); padding-inline: var(--space-3); }
-
-.packet-radios, .packet-lasthops { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.packet-radios li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
-.packet-radios li .meta { flex-basis: 100%; }
-.packet-radios a { font-weight: var(--fw-semibold); }
-.packet-radios__unknown a { font-weight: var(--fw-regular); }
-.packet-lasthops ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
+.packet-how { max-width: 60ch; }
+/* Names and text are typed by strangers: one long unbroken word wraps inside its tile, cell or step. */
+.packet-detail :is(.record-header__title, .stat__value, .stat__sub, td, th, .ds-timeline__label), .packet-id { overflow-wrap: anywhere; min-width: 0; }
+.packet-facts .stat__value { font-size: var(--fs-h2); }
+.packet-facts .stat__sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.packet-path .ds-timeline__label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.packet-gateways { font-size: var(--fs-small); }
+.packet-gateways :is(th, td) { padding-inline: var(--space-2); }
+.packet-gateways td { white-space: nowrap; }
+.packet-gateways td[data-label="Last hop"] { white-space: normal; }
+/* A name is the service's and bounded, and still never wider than its box: it wraps inside the tile, the cell and the step. */
+.packet-facts .stat { min-width: 0; }
+.packet-facts :is(.stat__value, .stat__sub), .packet-detail .record-header__title, .packet-path .ds-timeline__label, .packet-gateways :is(th[scope="row"], td[data-label="Last hop"]) { min-width: 0; overflow-wrap: anywhere; }
+.packet-gateways th[scope="row"] { max-width: 14rem; white-space: normal; }
+.packet-switch--select { max-width: 20rem; }
+.packet-switch { margin-bottom: var(--space-3); }
+.packet-gateways td[data-label="Last hop"] .badge { margin-block: 2px; }
+.packet-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+/* A phone shows the open packet alone: the list's own figures step aside. */
+@media (max-width: 1099px) {
+  #content:has(.packets-browser.has-selection) :is(.packets-stats, .packets-summary) { display: none; }
+  /* The trail says where this is, so the list's title is kept for a screen reader only and the packet's is the first seen. */
+  #content:has(.packets-browser.has-selection) .grid-hero { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+}
+.packet-details, .packet-about { display: grid; gap: var(--space-3); }
+.packet-details > :not(summary), .packet-about > :not(summary) { margin: 0 0 var(--space-3); }
+.packet-about p { max-width: 75ch; color: var(--ink-secondary); font-size: var(--fs-ui); }
 .packet-hops__table { font-size: var(--fs-small); }
+.packet-hops__table caption { text-align: left; font-weight: var(--fw-semibold); padding-bottom: var(--space-2); }
 
 /* Touch: what can be tapped in an open packet and above the list is 44 px tall (and wide, for the close
    button), on a phone and on any coarse pointer. The marks keep their size; the box around them grows. */
 @media (max-width: 720px), (pointer: coarse) {
-  .packet-detail .record-header__actions .btn { min-width: 44px; min-height: 44px; }
-  .packet-announces { min-width: 44px; overflow-wrap: anywhere; }
-  .packet-copy__name a, .packet-announces, .packet-radios a, .packet-json, .packets-browser .filter-reset { display: inline-flex; align-items: center; min-height: 44px; }
-  .packet-hops > summary { padding-block: var(--space-3); min-height: 44px; }
-  .packet-radios li .meta { margin-top: calc(-1 * var(--space-2)); }
+  .packet-detail .record-header__actions .btn, .packet-facts .stat__action { min-width: 44px; min-height: 44px; }
+  .packet-detail :is(td, th, .ds-timeline__label) a, .packet-json, .packets-browser .filter-reset { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  .packet-details > summary, .packet-about > summary { padding-block: var(--space-3); min-height: 44px; }
+  .packets-browser .select-trigger { min-height: 44px; }
+  /* The trail's links, on the page whose trail is the way back to the list. */
+  body:has(.packets-browser) #trail a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }
 
 /* A message on a public channel: what it says, under its packet's row and at the head of the open packet.
@@ -107,6 +97,4 @@
 .packet-row__sender, .packet-row__text { unicode-bidi: isolate; }
 .packet-row__sender { color: var(--ink-secondary); font-weight: var(--fw-semibold); }
 .packet-row__sender::after { content: ":"; }
-.packet-said { display: grid; gap: var(--space-3); }
-.packet-said > * { margin: 0; min-width: 0; }
 .packet-said__text { max-width: 70ch; color: var(--ink-strong); font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }

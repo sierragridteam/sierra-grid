@@ -7,7 +7,8 @@
 import { html, nothing } from "@sierragridteam/design-system/lib/template";
 
 export function pageHero(p: {
-  kicker: string;
+  /** Left out on a page under a section: its trail already says where it is. */
+  kicker?: string;
   title: unknown;
   /** Kept on the h1 for tests and page-specific hooks, e.g. "roads-answer". */
   titleClass?: string;
@@ -23,7 +24,7 @@ export function pageHero(p: {
   const cls = [p.titleClass, p.alarm && p.titleClass ? `${p.titleClass}--alarm` : "", p.alarm ? "grid-hero__title--alarm" : ""].filter(Boolean).join(" ");
   return html`<header class="page-header grid-hero">
     <div class="page-header__text">
-      <span class="kicker">${p.kicker}</span>
+      ${p.kicker ? html`<span class="kicker">${p.kicker}</span>` : nothing}
       <h1 class=${cls}>${p.title}</h1>
       ${p.lines?.length ? html`<p class="grid-hero__more">${p.lines.map((l, i) => html`${i ? html`<span aria-hidden="true"> · </span>` : nothing}<span>${l}</span>`)}</p>` : nothing}
       ${p.lead ? html`<p class="grid-hero__more">${p.lead}</p>` : nothing}

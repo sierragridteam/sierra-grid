@@ -3,7 +3,7 @@ import { html, nothing, repeat } from "@sierragridteam/design-system/lib/templat
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
 import { defineDataDiff, type DataDiffProps } from "@sierragridteam/design-system/lib/data-diff";
 import { defineGeoMap, type GeoMapProps } from "@sierragridteam/design-system/lib/geo-map";
-import { callout, closeLink, progress, propertyList, recordHeader, segmented, stat, timeline, trendList, type PropertyItem } from "@sierragridteam/design-system/lib/ui";
+import { callout, closeLink, progress, propertyList, recordHeader, segmented, stat, timeline, trendList, type PropertyItem, badge } from "@sierragridteam/design-system/lib/ui";
 import { firstSaved, genericTimeline, nearPlace, readingCalls, reportProfile } from "./report-profile";
 import { defineSparkline } from "@sierragridteam/design-system/lib/sparkline";
 import type { V1MeshTelemetryArchive } from "@sierragridteam/sdk";
@@ -235,9 +235,9 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const view = reachOfView(h.answer.value);
     const gatewayUrl = (key: string) => stateUrl({ ...changeView(ctx.state, "reach"), gateway: key, node: "", compare: "", timeExplicit: false });
     return block("Heard by gateways", html`<div class="report-heard">
-      <p class="report-heard__answer">${view.title}</p>
-      ${view.gateways.length ? html`<ul class="report-heard__list">${view.gateways.map(g => html`<li><a href=${gatewayUrl(g.key)}><bdi>${g.name}</bdi></a><span>${g.hops} · ${g.adverts.toLocaleString("en-US")} ${g.adverts === 1 ? "announcement" : "announcements"}</span><span class="meta">last ${fmt(g.lastHeardAt)}</span></li>`)}</ul>` : nothing}
-      ${view.lines.map(line => html`<p class="meta">${line}</p>`)}
+      ${view.gateways.length ? html`<ul class="report-heard__list">${view.gateways.map(g => html`<li><a href=${gatewayUrl(g.key)}><bdi>${g.name}</bdi></a><span>${g.hops} · ${g.adverts.toLocaleString("en-US")} ${g.adverts === 1 ? "announcement" : "announcements"}</span></li>`)}</ul>`
+        : html`<p class="report-heard__answer">${view.title}</p>`}
+      ${view.lines.length ? html`<p class="report-heard__chips">${view.lines.map(line => badge(line, { tone: "muted", dot: false }))}</p>` : nothing}
       <p class="meta">${HEARD_BY_NOTE} ${windowText(h.answer.value)}</p></div>`);
   }
   /** Read once per node, when its report opens; a busy service is waited for a bounded number of times, and a node the reader has left stops asking. */

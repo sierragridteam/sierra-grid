@@ -22,18 +22,24 @@ test("the conversation is a channel at a time, newest first, and every message l
   await expect(first.locator(".message__sender")).toContainText("Tester 1");
   await expect(first.locator(".message__text")).toHaveText("Radio check from the ridge, anyone copy?");
   await expect(first.locator(".message__meta").first()).toContainText("4 hops");
-  await expect(first.locator(".message__meta").first()).toContainText("Heard by TEST Ridge Gtwy");
-  await expect(first.locator(".message__meta").first()).toContainText("Text reported by one gateway");
+  await expect(first.locator(".message__heard")).toHaveText("heard by TEST Ridge Gtwy");
+  // One gateway's word for the text is the plain case: no badge, and no sentence about it.
+  await expect(first.locator(".message__meta .badge")).toHaveCount(0);
   // Copies and wording are said apart: two gateways have it, each with its own hops, and both reported the text.
   const second = page.locator(".message").nth(1);
-  await expect(second).toContainText("Heard by 2 gateways: TEST Ridge Gtwy after 2 hops; TEST Harbor Gtwy after 11 hops (late)");
-  await expect(second.locator(".badge")).toHaveText("Same text reported by 2 gateways");
-  // That names are unverified is said once at the top and once above the list, not in every row.
-  await expect(page.locator(".grid-hero")).toContainText("nobody verifies it");
-  await expect(page.locator(".messages-names")).toHaveCount(1);
+  await expect(second.locator(".message__heard")).toHaveText("heard by 2 gateways");
+  await expect(second.locator(".badge")).toHaveText("Same text · 2 gateways");
+  // That names are unverified is the page's one caveat, said once under the title and in no row.
+  await expect(page.locator(".grid-hero")).toContainText("Names are as typed, unverified.");
+  await expect(page.locator(".messages-names, .grid-hero .kicker")).toHaveCount(0);
+  // Everything longer is one folded block, not a card of definitions.
+  await expect(page.locator(".messages-about > summary")).toHaveText("About this data");
+  await expect(page.locator(".messages-about p").first()).toBeHidden();
+  await page.locator(".messages-about > summary").click();
+  await expect(page.locator(".messages-about")).toContainText("An empty channel is not proof nobody used it.");
   await expect(page.locator(".message").filter({ hasText: /not verified/i })).toHaveCount(0);
   await expect(page.locator(".message__sender.is-missing")).toHaveText(/No name given/);
-  await expect(page.locator(".message").filter({ hasText: "Road is clear past the bridge." })).toContainText("a clock that was not set");
+  await expect(page.locator(".message").filter({ hasText: "Road is clear past the bridge." })).toContainText("Sender clock not set");
   // Nothing calls a gateway's absence a miss.
   await expect(page.locator(".messages-main")).not.toContainText(/missed|did not hear|not delivered/i);
   // An empty channel is what the gateways recorded, and never "silent".
@@ -41,7 +47,7 @@ test("the conversation is a channel at a time, newest first, and every message l
   const none = page.locator(".channels-empty");
   await expect(none).toHaveCount(1);
   await expect(none).toContainText(/Nothing recorded on #fire, #motherlode and #sierras since .+ PT\./);
-  await expect(none).toContainText("Which gateways were listening before the last day is not shown here. It is not proof that nobody used these channels.");
+  await expect(none).not.toContainText(/proof|nobody/);
   expect(await none.evaluate((e) => !!(e.compareDocumentPosition([...document.querySelectorAll(".channel")].at(-1)!) & Node.DOCUMENT_POSITION_PRECEDING)), "after the channels with messages").toBe(true);
   await expect(page.locator(".channel")).toHaveCount(2);
   await expect(page.locator("#content")).not.toContainText(/silent/i);
@@ -81,9 +87,8 @@ test("the channel filter is in the address, and an empty channel says less when 
   await page.goto("/mesh/messages/?channel=%23fire"); await ready(page);
   const empty = page.locator(".channels-empty");
   await expect(empty).toContainText(/Nothing recorded on #fire since .+ PT\./);
-  await expect(empty).toContainText("1 gateway is not reporting now, and what it would have heard is unknown. Which gateways were listening before the last day is not shown here. This is only what was recorded.");
-  await expect(empty).not.toContainText("not proof that nobody");
-  await expect(page.locator("#message-gateways")).toContainText("1 other not reporting now: what it hears is unknown.");
+  await expect(empty).toContainText("1 gateway not reporting now.");
+  await expect(page.locator("#message-gateways")).toContainText("1 other not reporting.");
   await expect(empty.getByRole("link", { name: "Show every channel" })).toBeVisible();
   // A channel the service does not publish is refused; the address is put right.
   await page.goto("/mesh/messages/?channel=%23nosuch"); await ready(page);
@@ -98,7 +103,8 @@ test("a read that failed or a record that is behind concludes nothing about any 
   await mockMesh(page, { messages: (route) => broken(route) });
   await page.goto("/mesh/messages/"); await ready(page);
   await expect(page.locator("#message-count")).toHaveText("The messages could not be read.");
-  await expect(page.locator(".messages-main")).toContainText("Nothing here says what was or was not said on any channel.");
+  // Said once: the count is the statement, and under it is the way to try again.
+  expect((await page.locator(".messages-main").innerText()).match(/could not be read/g)?.length).toBe(1);
   await expect(page.locator(".channel")).toHaveCount(0);
   await expect(page.locator("#content")).not.toContainText(/Nothing heard|Nothing recorded|Nothing listed|No message/);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
@@ -106,9 +112,9 @@ test("a read that failed or a record that is behind concludes nothing about any 
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { messages: (route) => json(route, messagesAnswer([])), delivery: (route) => json(route, deliveryAnswer({ lastReceivedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() })) });
   await page.goto("/mesh/messages/"); await ready(page);
-  await expect(page.locator(".messages-warning")).toContainText(/No gateway radio has sent a record since .+ PT\. Messages sent after that are not here; that does not mean the channels were quiet\./);
+  await expect(page.locator(".messages-warning")).toHaveText(/No gateway record since .+ PT: later messages are not listed\.$/);
   await expect(page.locator(".channels-empty")).toContainText(`Nothing listed on ${CHANNELS.slice(0, -1).join(", ")} and ${CHANNELS.at(-1)}.`);
-  await expect(page.locator(".channels-empty")).toContainText("The gateways' record is not current, so an empty channel here does not mean nothing was sent.");
+  await expect(page.locator(".channels-empty")).toContainText("The gateways' record is not current.");
   await expect(page.locator(".messages-main")).not.toContainText(/Nothing (heard|recorded) on/);
   // Which gateways are reporting could not be read: the same.
   await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -160,14 +166,22 @@ test("Packets heard shows a message's text on its packet, as text, and stays the
   await expect(rows.nth(1).locator(".packet-row__said")).toHaveCount(0);
   await rows.first().click();
   const detail = page.locator("#packet-detail");
-  await expect(detail.locator(".packet-said__text")).toHaveText(HOSTILE_TEXT);
-  await expect(detail.locator(".packet-said")).toContainText("Nobody verifies it");
-  await expect(detail.locator(".packet-said")).toContainText("Text reported by one gateway");
-  await expect(detail).toContainText("That is unknown, not missed.");
+  // The text is the packet's title, as text; the name is marked, not explained.
+  await expect(detail.locator(".record-header__title")).toHaveText(HOSTILE_TEXT);
+  await expect(detail.locator(".record-header__title *")).toHaveCount(0);
+  const facts = detail.locator(".packet-facts .stat");
+  await expect(facts.filter({ hasText: "Name" })).toContainText("Tester 3");
+  await expect(facts.filter({ hasText: "Name" }).locator(".badge")).toHaveText("Unverified");
+  // A gateway that was not listening is a status, never a miss.
+  const quiet = detail.locator(".packet-gateways tbody tr").filter({ hasText: "TEST Harbor Gtwy" });
+  await expect(quiet.locator(".packet-status")).toHaveText("Not listening");
+  await expect(detail.locator(".packet-gateways")).not.toContainText(/No copy|missed|did not hear/i);
+  await detail.locator(".packet-details > summary").click();
+  await expect(detail.locator(".packet-details dl")).toContainText(/Text reported by\s*1 gateway/);
   await expect(page.locator("#packet-rows img, #packet-detail img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__grid_xss)).toBeUndefined();
   // Back to the conversation on that channel.
-  await detail.getByRole("link", { name: "The conversation on Public" }).click();
+  await detail.getByRole("link", { name: "Messages on Public" }).click();
   await ready(page);
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/mesh/messages/?channel=Public");
 });
@@ -252,11 +266,10 @@ test("a text of stacked marks or hundreds of lines stays a message: nothing scro
   const cutRow = page.locator(".message").nth(1);
   await expect(cutRow.locator(".text-cut")).toHaveText("cut here: the rest of this text is not shown");
   await expect(cutRow.locator(".text-cut")).toBeVisible();
-  await expect(cutRow.locator(".message__tidied")).toHaveText("This page shows only the start of the text: it is longer than a message can be.");
-  await expect(page.locator(".message").first().locator(".message__tidied")).toHaveText("This page tidied the text (stacked marks removed or lines joined): it is not exactly as typed.");
+  await expect(cutRow.locator(".message__tidied")).toHaveText("Text cut");
+  await expect(page.locator(".message").first().locator(".message__tidied")).toHaveText("Text tidied");
   await expect(page.locator(".message").first().locator(".text-cut")).toHaveCount(0);
   await expect(page.locator(".message").nth(3).locator(".message__tidied")).toHaveCount(0);
-  await expect(page.locator(".messages-names")).toContainText("unless a message says this page shortened or tidied it");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   // A name of characters that draw nothing is no name.
   await expect(page.locator(".message").nth(3).locator(".message__sender")).toHaveText("Name as typed: No name given");
@@ -289,7 +302,7 @@ test("marks joined by zero-width joiners are still one bounded character, and a 
   const first = page.locator(".message").first();
   expect((await first.locator(".message__text").evaluate((e) => [...(e.textContent ?? "")].length))).toBeLessThanOrEqual(16);
   await expect(first.locator(".message__sender")).toHaveText("Name as typed: No name given");
-  await expect(first.locator(".message__tidied")).toContainText("tidied the text");
+  await expect(first.locator(".message__tidied")).toHaveText("Text tidied");
   await expect(page.locator(".message").nth(1).locator(".message__text")).toHaveText("(no readable text)");
   for (const h of await page.locator(".message").evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height))) expect(h).toBeLessThan(260);
 });
@@ -302,7 +315,8 @@ test("an announcement's node link in the open packet is 44 px to tap, whatever t
   await page.route((url) => url.pathname === "/api/v1/mesh/packets", (route) => json(route, { from: new Date(Date.now() - 7 * 86_400_000).toISOString(), to: new Date().toISOString(), keptSince: null, packets: [packet], nextBefore: "", truncated: false, scanLimited: false, scope: { kind: "ALL", radiusKm: null } }));
   await page.route((url) => url.pathname === `/api/v1/mesh/packets/${packet.hash}`, (route) => json(route, { packet, copies: [{ radio: ridge, heardAt: at, hops: 1, path: [], snr: 9, rssi: -80, late: false, timesHeard: 1 }], notHeard: [], unknown: [harbor], links: [] }));
   await page.goto(`/mesh/packets/?packet=${packet.hash}&at=${encodeURIComponent(at)}`); await ready(page);
-  const link = page.locator("#packet-detail a.packet-announces");
+  await expect(page.locator("#packet-detail .record-header__title")).toHaveText("Announcement from i");
+  const link = page.locator("#packet-detail .packet-path a").first();
   await expect(link).toHaveText("i");
   const box = await link.evaluate((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
   expect(box[0]).toBeGreaterThanOrEqual(44);

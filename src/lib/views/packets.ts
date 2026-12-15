@@ -1,8 +1,10 @@
 /**
  * Packets heard: the broadcast packets SIERRA's gateway radios recorded,
- * newest first, and for the one that is open, how it reached them: the chain
- * of repeaters to each radio that heard it, which radios were listening and did
- * not, and which cannot be spoken for. Every word is decided in
+ * newest first, beside the one that is open. The open packet is built like a
+ * report on Events (`event-detail.ts`): a record header, a row of facts, then
+ * blocks: its path as a timeline, the gateways as a table, and two folded
+ * blocks for its details and for what the data means. A caveat is a short
+ * label; sentences live in the folded block. Every word is decided in
  * `mesh-packets.ts`; this file reads the API and renders.
  */
 import type { Context } from "../context";
@@ -11,20 +13,30 @@ import { pageHero } from "../hero";
 import { changeView, stateUrl, type State as UrlState } from "../state";
 import { fmt } from "../render";
 import { GRID_API_ORIGIN } from "../client";
-import { packetMessage, CUT_NOTE, nameText } from "../mesh-messages";
+import { packetMessage, CUT_NOTE } from "../mesh-messages";
+import { viewFor } from "../../config/views";
 import { navigate, urlState } from "@sierragridteam/design-system/lib/app";
 import { param } from "@sierragridteam/design-system/lib/url-state";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
 import { autoLoad, isShown } from "../auto-load";
 import { html, nothing, repeat } from "@sierragridteam/design-system/lib/template";
-import { badge, callout, closeLink, moreLink, propertyList, recordHeader, stat } from "@sierragridteam/design-system/lib/ui";
+import { badge, callout, closeLink, moreLink, propertyList, recordHeader, segmented, stat, timeline } from "@sierragridteam/design-system/lib/ui";
 import { defineSelect, type SelectProps } from "@sierragridteam/design-system/lib/select";
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
 import {
-  ABOUT, PACKET_KINDS, copyView, hopSummary, hopsText, isPacketHash, kindWords, lastHops, linkRows, listCount, listEmpty, listEnd, outOf, packetAnswer, packetDay,
-  packetFailure, packetKey, packetRow, packetClock, prefixKey, reporting, sharedStart, showHeardBy,
+  PATH_SWITCH_MAX, lastHopsDiffer, named,
+  ABOUT, ABOUT_DATA, CAVEAT, PACKET_KINDS, gatewayRows, hopSummary, isPacketHash, kindWords, linkRows, listCount, listEmpty, listEnd, outOf, packetClock, packetDay, packetFacts,
+  packetFailure, packetKey, packetReach, packetRow, packetTitle, pathSteps, reporting, showHeardBy,
   type Delivery, type ListState, type Packet, type PacketDetail, type PacketKind, type Read, type Step,
 } from "../mesh-packets";
+
+/**
+ * Back and Forward mount the page again (the router's doing), and a page that
+ * was just mounted has the focus on nothing. These two outlive a mount so the
+ * focus can be put where the reader was: on the packet they left, or its title.
+ */
+let traversed = false, lastOpen: { packet: string; at: string } | undefined;
+if (typeof addEventListener === "function") addEventListener("popstate", () => { traversed = true; });
 
 const PAGE = 100;
 /**
@@ -45,8 +57,10 @@ const selectionSchema = { packet: param.string(""), at: param.string("") };
 type Selection = { packet: string; at: string };
 type Opened = { state: "none" } | { state: "loading" } | { state: "ready"; value: PacketDetail } | { state: "failed"; error: unknown };
 type Page = {
-  packets: Packet[]; next: string; from: string | null; stalled: boolean; paused: boolean; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
+  packets: Packet[]; next: string; from: string | null; stalled: boolean; paused: boolean; layout: number; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
   delivery: Read<Delivery>; recentFrom: number; selected: Selection; opened: Opened; readAt: number; refreshing: boolean;
+  /** The gateway whose path is shown, when several heard the packet; "" is the first. */
+  pathOf: string;
 };
 
 export async function mount(ctx: Context) {
@@ -54,8 +68,8 @@ export async function mount(ctx: Context) {
   const { state, client, $, signal } = ctx;
   const kind = (state.packetKind || "") as PacketKind | "";
   const store = createStore<Page>({
-    packets: [], next: "", from: null, stalled: false, paused: false, loading: true, failed: false, loadingMore: false, pageError: "",
-    delivery: { state: "loading" }, recentFrom: NaN, selected: { packet: state.packet || "", at: state.packetAt || "" }, opened: { state: "none" }, readAt: 0, refreshing: false,
+    packets: [], next: "", from: null, stalled: false, paused: false, layout: 0, loading: true, failed: false, loadingMore: false, pageError: "",
+    delivery: { state: "loading" }, recentFrom: NaN, selected: { packet: state.packet || "", at: state.packetAt || "" }, opened: { state: "none" }, readAt: 0, refreshing: false, pathOf: "",
   });
   const link = (patch: Partial<UrlState>) => stateUrl({ ...state, ...patch });
   const nodeReport = (id: string) => stateUrl({ ...state, topic: "events", layer: "MESH", eventStatus: "current", record: id, revision: "", autoSelect: true, timeExplicit: false });
@@ -97,12 +111,22 @@ export async function mount(ctx: Context) {
   const newestFirst = (a: Packet, b: Packet) => Date.parse(b.firstHeardAt) - Date.parse(a.firstHeardAt) || a.hash.localeCompare(b.hash);
   const auto = autoLoad();
   addEventListener("scroll", () => { if (auto.scrolled()) store.set({ paused: false }); }, { capture: true, passive: true, signal });
+  // A list that comes back into the layout (a phone turned, a window widened) counts like a scroll. The page is drawn
+  // again so the end marker, which was refused while the list was hidden and is still waiting, measures itself anew.
+  let refusedHidden = false;
+  addEventListener("resize", () => {
+    if (!refusedHidden || !isShown(ctx.root.querySelector(".browser-results"))) return;
+    refusedHidden = false;
+    auto.scrolled();
+    store.set({ paused: false, layout: store.get().layout + 1 });
+  }, { passive: true, signal });
   async function loadMore(manual: boolean) {
     const now = store.get();
     // A step that found nothing is not repeated by scrolling: only a click goes further back.
     if (now.loadingMore || !next || (now.stalled && !manual)) return;
     // Nor is anything read by itself while the list is not shown (a phone with a packet open), or past the bound.
-    if (!auto.take(manual, isShown(ctx.root.querySelector(".browser-results")))) return;
+    const shown = isShown(ctx.root.querySelector(".browser-results"));
+    if (!auto.take(manual, shown)) { refusedHidden ||= !shown; return; }
     const mine = list;
     store.set({ loadingMore: true, pageError: "", paused: auto.spent });
     try {
@@ -165,7 +189,8 @@ export async function mount(ctx: Context) {
       });
       return;
     }
-    store.set({ selected: { packet, at: to.at }, opened: { state: "loading" } });
+    lastOpen = { packet, at: to.at };
+    store.set({ selected: { packet, at: to.at }, opened: { state: "loading" }, pathOf: "" });
     // The open packet's title takes the focus, so a keyboard or screen reader lands on the answer.
     // It is a new element once the packet has loaded, so it is focused again then, unless the reader has moved on.
     const focusTitle = () => requestAnimationFrame(() => {
@@ -183,6 +208,11 @@ export async function mount(ctx: Context) {
     focusTitle();
   }
 
+  /** Everything longer than a label, once, folded. */
+  const about = () => html`<details class="report-older packet-about"><summary>About this data</summary>${ABOUT_DATA.map((line) => html`<p>${line}</p>`)}</details>`;
+  const block = (title: string, body: unknown, id: string) => html`<section class="card report-block" aria-labelledby=${id}><h3 id=${id}>${title}</h3>${body}</section>`;
+  const chip = (text: string) => (text ? badge(text, { tone: "muted", dot: false }) : nothing);
+
   // ---- The page ----
   const kindOptions = [{ value: "", label: "Every kind", short: "Every kind" }, ...PACKET_KINDS.map((k) => ({ value: k, label: kindWords(k).filter, short: kindWords(k).filter }))];
   region($("content"), store, (s) => {
@@ -193,7 +223,7 @@ export async function mount(ctx: Context) {
     const open = !!s.selected.packet;
     let day = "";
     return html`
-      ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Packets heard", lead: ABOUT })}
+      ${pageHero({ title: "Packets heard", lead: ABOUT })}
       ${rep.warning ? html`<div class="packets-warning">${callout(rep.warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
       <div class="stats stats--compact packets-stats">
         ${stat({ label: "Gateway radios reporting", value: rep.value, sub: rep.sub })}
@@ -233,7 +263,7 @@ export async function mount(ctx: Context) {
                 </a></li>`;
               })}</ol>
             </div>` : nothing}
-          ${s.failed && !s.packets.length ? callout(html`<p>Nothing here says what was or was not heard.</p><button class="btn btn--outline" data-retry>Try again</button>`, { tone: "brass" })
+          ${s.failed && !s.packets.length ? html`<p><button class="btn btn--outline" data-retry>Try again</button></p>`
             : s.failed ? html`<p class="meta" role="status">Newer packets could not be read; the list is as of ${fmt(s.readAt)}.</p>` : nothing}
           ${!s.loading && !s.failed && !s.packets.length ? (() => { const empty = listEmpty(listState); return html`<div class="browser-empty"><h2>${empty.title}</h2><p>${empty.text}</p>${kind && !s.next ? moreLink(link({ packetKind: "" }), "Show every kind") : nothing}</div>`; })() : nothing}
           ${!s.loading && (s.packets.length || s.next) ? html`<sierra-load-more class="browser-pagination" .props=${{
@@ -242,95 +272,96 @@ export async function mount(ctx: Context) {
             auto: !s.stalled && !s.paused, label: s.stalled ? "Keep looking further back" : "Load older packets", endLabel: listEnd(listState),
           } satisfies LoadMoreProps} @load-more=${(event: Event) => void loadMore(!!(event as CustomEvent<{ manual?: boolean }>).detail?.manual)}></sierra-load-more>` : nothing}
         </section>
-        <section id="packet-detail" class="browser-selection packet-detail" aria-label=${open ? "Selected packet" : "How to read a packet"}>
-          ${open ? detailView(s) : howTo()}
+        <section id="packet-detail" class="browser-selection packet-detail" aria-label=${open ? "Selected packet" : "No packet chosen"}>
+          ${open ? detailView(s) : html`<p class="meta packet-how">Choose a packet to see its path to the gateways.</p>`}
         </section>
       </div>
-      <p class="meta packets-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}. The list does not refresh by itself, so rows do not move while you read; “Check for newer” reads it again.` : s.failed ? "" : "Reading the record…"} What the gateway radios heard is not everything that was sent.</p>`;
+      ${open ? nothing : about()}
+      <p class="meta packets-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}. ` : s.failed ? "" : "Reading the record… "}${CAVEAT}</p>`;
   }, { signal });
+
+  // ---- The trail: Mesh network / Packets heard / this packet ----
+  const stacked = matchMedia("(max-width: 1099px)");
+  stacked.addEventListener("change", () => paintTrail(store.get()), { signal });
+  const paintTrail = (s: Page) => {
+    const trail = $("trail"), mesh = viewFor("mesh"), here = viewFor("packets");
+    const crumb = (text: string, href?: string) => { const el = document.createElement(href ? "a" : "span"); el.textContent = text; if (href) (el as HTMLAnchorElement).href = href; else el.setAttribute("aria-current", "page"); return el; };
+    const gap = () => { const el = document.createElement("span"); el.setAttribute("aria-hidden", "true"); el.textContent = " / "; return el; };
+    const title = !s.selected.packet ? "" : s.opened.state === "ready" ? packetTitle(s.opened.value.packet, packetMessage(s.opened.value.packet.message)?.text).title : "Packet";
+    // Where the open packet stands alone (a phone), its kind and title are right under the trail, so the trail ends at the list.
+    const clipped = [...title].length > 40 ? `${[...title].slice(0, 40).join("").trimEnd()}…` : title;
+    const short = stacked.matches ? "" : clipped;
+    const list = crumb(here.label, title ? link({ packet: "", packetAt: "" }) : undefined);
+    if (title) list.addEventListener("click", (event) => { const e = event as MouseEvent; if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); select({ packet: "", at: "" }); });
+    const want = [mesh.label, here.label, short].filter(Boolean).join(" / ");
+    if (trail.textContent === want && !!trail.querySelector("a + span + a") === !!title) return;
+    trail.replaceChildren(crumb(mesh.label, mesh.path), gap(), list, ...(short ? [gap(), crumb(short)] : []));
+    trail.hidden = false;
+  };
+  store.subscribe(paintTrail, { signal });
+  ctx.root.addEventListener("grid:trail", () => paintTrail(store.get()), { signal });
+
 
   function detailView(s: Page) {
     const close = closeLink(link({ packet: "", packetAt: "" }), { label: "Close this packet", onClose: () => select({ packet: "", at: "" }) });
     if (s.opened.state === "failed") {
       const failure = packetFailure(s.opened.error);
-      return html`${recordHeader({ kicker: "Packet", title: failure.title, actions: close })}
+      return html`${recordHeader({ title: failure.title, actions: close })}
         <p>${failure.text}</p>
         <p class="meta">Packet id <code>${s.selected.packet}</code></p>
         ${failure.missing ? nothing : html`<p><button type="button" class="btn btn--outline" @click=${() => void open(s.selected, false)}>Try again</button></p>`}`;
     }
     if (s.opened.state !== "ready")
-      return html`${recordHeader({ kicker: "Packet", title: "Reading this packet…", actions: close })}<div aria-hidden="true"><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div></div>`;
-    const d = s.opened.value, p = d.packet, words = kindWords(p.kind), answer = packetAnswer(d);
+      return html`${recordHeader({ title: "Reading this packet…", actions: close })}<div aria-hidden="true"><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div></div>`;
+    const d = s.opened.value, p = d.packet;
     const said = packetMessage(p.message);
-    const copies = d.copies.map((c) => copyView(c, p)), last = lastHops(d), links = linkRows(d), shared = sharedStart(d), key = prefixKey(d);
+    const title = packetTitle(p, said?.text), reach = packetReach(d), rows = gatewayRows(d), links = linkRows(d);
+    const heard = d.copies, shown = heard.find((c) => c.radio.id === s.pathOf) ?? heard[0];
+    const path = shown ? pathSteps(shown, p) : undefined, lastHops = lastHopsDiffer(d);
     const json = `${GRID_API_ORIGIN}/api/v1/mesh/packets/${p.hash}?at=${encodeURIComponent(p.firstHeardAt)}`;
+    const node = (id: string | undefined, name: string) => (id ? html`<a href=${nodeReport(id)}><bdi>${name}</bdi></a>` : html`<bdi>${name}</bdi>`);
+    const stepLabel = (x: Step) => html`${x.role === "repeater" && !x.named ? html`<code>${x.label}</code>` : node(x.id, x.label)} ${chip(x.chip)}`;
     return html`
-      ${recordHeader({ kicker: "How it reached SIERRA's gateways", title: answer.title, subtitle: `${words.label} · first heard ${packetDay(p.firstHeardAt)}, ${packetClock(p.firstHeardAt)} PT`, actions: close })}
-      <div class="packet-answer">${answer.lines.map((line) => html`<p>${line}</p>`)}</div>
+      ${recordHeader({ tags: title.title === kindWords(p.kind).label ? [] : [kindWords(p.kind).label], title: title.title, actions: close })}
+      <div class="stats stats--compact packet-facts">
+        ${said ? html`${stat({ label: "Channel", value: said.channelName, href: stateUrl({ ...changeView(state, "messages"), channel: said.channel, timeExplicit: false }), actionLabel: `Messages on ${said.channelName}` })}
+          ${stat({ label: "Name", value: html`<bdi>${said.sender}</bdi>`, sub: chip("Unverified") })}` : nothing}
+        ${stat({ label: "First heard", value: `${packetClock(p.firstHeardAt)} PT`, sub: packetDay(p.firstHeardAt) })}
+        ${stat({ label: "Reached", value: reach.value, sub: html`${reach.sub} ${reach.chips.map(chip)}` })}
+      </div>
 
-      ${said ? html`<section class="report-section packet-said" aria-labelledby="packet-said">
-        <h3 id="packet-said">The message</h3>
-        <p class="packet-said__text" dir="auto">${said.text}${said.textCut ? html`<span class="text-cut" dir="ltr">${CUT_NOTE.label}<span class="sr-only">${CUT_NOTE.more}</span></span>` : nothing}</p>
-        ${said.tidied ? html`<p class="meta packet-said__tidied">${said.tidied}</p>` : nothing}
-        ${propertyList({ label: "The message", items: [
-          { label: "Channel", value: said.channelName },
-          { label: "Name as typed", value: html`${said.sender}<span class="packet-gloss">Whatever the sender typed into their radio. Nobody verifies it, and it proves nothing about who sent the message.</span>` },
-          { label: "Wording", value: html`${said.wording}<span class="packet-gloss">How many gateways reported this text themselves. The radios that heard the packet, below, confirm that it was received, not what it says.</span>` },
+      ${path ? block("Path", html`${heard.length <= 1 ? nothing : heard.length > PATH_SWITCH_MAX
+        ? html`<div class="packet-switch packet-switch--select"><sierra-select .props=${{ id: "packet-path-gateway", value: shown!.radio.id, variant: "filter", label: "Path to", prefix: "Path to", options: heard.map((c) => ({ value: c.radio.id, label: named(c.radio) })) } satisfies SelectProps}
+            @change=${(event: Event) => store.set({ pathOf: (event.currentTarget as { value?: string }).value || "" })}></sierra-select></div>`
+        : html`<div class="reach-switch packet-switch">${segmented({ name: "packet-path-gateway", label: "Path to", options: heard.map((c) => ({ value: c.radio.id, label: named(c.radio) })), value: shown!.radio.id, onChange: (value) => store.set({ pathOf: value }) })}</div>`}<div class="packet-path" data-path=${path.text}>${timeline({ label: `Path: ${path.text}`, items: path.steps.map((x) => ({
+        time: x.role === "sender" ? "Sent" : x.role === "receiver" ? "Heard" : String(x.n), label: stepLabel(x), state: x.role === "receiver" ? "now" as const : "past" as const })) })}</div>`, "packet-path") : nothing}
+
+      ${block("Gateways", html`<div class="table-scroll"><table class="table table--cards table--fields packet-gateways">
+        <thead><tr><th scope="col">Gateway</th><th scope="col">Status</th><th scope="col">Hops</th><th scope="col">Heard (PT)</th><th scope="col">SNR · RSSI</th>${lastHops ? html`<th scope="col">Last hop</th>` : nothing}</tr></thead>
+        <tbody>${rows.map((r) => html`<tr>
+          <th scope="row">${node(r.id, r.name)}</th>
+          <td data-label="Status"><span class="packet-status">${badge(r.status, { tone: r.tone, dot: r.state === "heard" })}${chip(r.copies)}</span></td>
+          <td data-label="Hops">${r.hops || "—"}</td>
+          <td data-label="Heard (PT)">${r.heard || "—"}</td>
+          <td data-label="SNR · RSSI">${r.signal || "—"}</td>
+          ${lastHops ? html`<td data-label="Last hop">${r.lastHop ? html`${r.lastHop.id ? node(r.lastHop.id, r.lastHop.label) : html`<code>${r.lastHop.label}</code>`} ${chip(r.lastHop.chip)}` : "—"}</td>` : nothing}
+        </tr>`)}</tbody></table></div>`, "packet-gateways")}
+
+      <details class="report-older packet-details"><summary>Packet details</summary>
+        ${title.cut && said ? html`<p class="packet-said__text" dir="auto">${said.text}${said.textCut ? html`<span class="text-cut" dir="ltr">${CUT_NOTE.label}<span class="sr-only">${CUT_NOTE.more}</span></span>` : nothing}</p>` : nothing}
+        ${propertyList({ label: "Packet details", items: [
+          { label: "Packet id", value: html`<code class="packet-id">${p.hash}</code>` },
+          ...packetFacts(p, d.copies),
+          ...(p.message ? [{ label: "Text reported by", value: `${p.message.corroboratedBy} ${p.message.corroboratedBy === 1 ? "gateway" : "gateways"}` }] : []),
+          ...(said?.tidied ? [{ label: "Text", value: "Tidied or cut by this page" }] : []),
         ] })}
-        <p class="meta">${moreLink(stateUrl({ ...changeView(state, "messages"), channel: said.channel, timeExplicit: false }), `The conversation on ${said.channelName}`)}</p>
-      </section>` : nothing}
-
-      <section class="report-section" aria-labelledby="packet-paths">
-        <h3 id="packet-paths">${copies.length > 1 ? "The way to each radio" : "The way it came"}</h3>
-        ${key ? html`<p class="meta packet-key">${key}</p>` : nothing}
-        ${copies.map((c, i) => html`<article class="packet-copy" aria-labelledby=${`packet-copy-${i}`}>
-          <h4 id=${`packet-copy-${i}`} class="packet-copy__name"><a href=${nodeReport(c.radio.id)}>${c.radio.name}</a>
-            ${badge(d.copies[i].hops === null ? "Not repeated" : hopsText(d.copies[i].hops), { tone: "ok", dot: false })}${d.copies[i].late ? badge("Late", { tone: "elevated" }) : nothing}</h4>
-          <p class="sr-only">${c.sentence}</p>
-          <ol class="packet-path" aria-hidden="true">${c.steps.map(stepView)}</ol>
-          ${propertyList({ label: `${c.radio.name}'s record of the packet`, items: [
-            { label: "Heard at", value: c.heard },
-            { label: "Signal of the last hop", value: c.signal ? html`${c.signal}<span class="packet-gloss">How clearly this radio received the copy from the last repeater (SNR: above the noise; RSSI: strength). It says nothing of the hops before.</span>` : undefined },
-          ] })}
-          ${c.notes.map((note) => html`<p class="meta">${note}</p>`)}
-        </article>`)}
-        ${shared ? html`<p>${shared}</p>` : nothing}
-      </section>
-
-      <section class="report-section" aria-labelledby="packet-others">
-        <h3 id="packet-others">Other gateway radios</h3>
-        ${d.notHeard.length || d.unknown.length ? html`<ul class="packet-radios">
-          ${d.notHeard.map((r) => html`<li>${badge("Did not hear it", { tone: "elevated" })}<a href=${nodeReport(r.id)}>${r.name}</a><span class="meta">Listening through that minute, and recorded no copy in the ten minutes after.</span></li>`)}
-          ${d.unknown.map((r) => html`<li class="packet-radios__unknown">${badge("Unknown", { tone: "muted", dot: false })}<a href=${nodeReport(r.id)}>${r.name}</a><span class="meta">Not listening then, or with a gap in its record. Nothing can be said: this is not a miss.</span></li>`)}
-        </ul>` : html`<p class="meta">No other gateway radio was on record around that time, so nothing says where this packet did not reach.</p>`}
-      </section>
-
-      ${last.length ? html`<section class="report-section" aria-labelledby="packet-links">
-        <h3 id="packet-links">Radio links it shows</h3>
-        <p class="meta">The last hop of each copy is a repeater a gateway radio heard directly: a working link at that moment.</p>
-        <ul class="packet-lasthops">${last.map((l) => html`<li><strong>${l.radio}</strong> received it from ${l.from.length === 1 ? l.from[0].text : html`${l.from.length} repeaters:<ul>${l.from.map((f) => html`<li>${f.text}${f.copies > 1 ? ` (${f.copies} copies)` : ""}</li>`)}</ul>`}</li>`)}</ul>
-        <details class="report-older packet-hops"><summary>Every hop recorded (${links.length})</summary>
-          <div class="table-scroll"><table class="table packet-hops__table"><caption class="sr-only">Hops the recorded copies show, most seen first</caption>
-            <thead><tr><th scope="col">Passed on by</th><th scope="col">Taken by</th><th scope="col">Copies</th></tr></thead>
-            <tbody>${links.map((l) => html`<tr><td>${l.from}</td><td>${l.to}${l.note ? html`<span class="packet-gloss">${l.note}</span>` : nothing}</td><td>${l.copies}</td></tr>`)}</tbody>
-          </table></div>
-        </details>
-      </section>` : nothing}
-
-      <section class="report-section" aria-labelledby="packet-facts">
-        <h3 id="packet-facts">The packet</h3>
-        ${propertyList({ label: "The packet", items: [
-          { label: "Kind", value: html`${words.label}<span class="packet-gloss">${words.gloss}</span>` },
-          { label: "How it was sent", value: p.route === "FLOOD" ? html`Flooded<span class="packet-gloss">Every repeater that hears it passes it on once and adds itself to the path.</span>` : html`Not flooded<span class="packet-gloss">Heard without being passed on, so there are no hops to give.</span>` },
-          ...(p.check ? [{ label: "Sent by", value: p.check.sender ? `${p.check.sender.name}, at ${packetClock(p.check.sentAt)} PT` : "A radio that is not listed" }]
-            : p.kind === "ADVERT" && p.sender ? [{ label: "Announces", value: html`<a class="packet-announces" href=${nodeReport(p.sender.id)}><bdi>${nameText(p.sender.name) || "A node without a name"}</bdi></a><span class="packet-gloss">An announcement carries its node's key and signature, so it names the node for certain.</span>` }]
-            : said ? [{ label: "Sent by", value: html`Not known<span class="packet-gloss">The name above is what was typed, not an identity. Grid does not hold the sender and does not guess it.</span>` }]
-            : [{ label: "Sent by", value: html`Not known<span class="packet-gloss">The record starts at the first repeater. Grid does not hold the sender and does not guess it.</span>` }]),
-          { label: "Longest path recorded", value: p.maxHops === null ? undefined : hopsText(p.maxHops), missing: "No hops: not flooded" },
-          { label: "Packet id", value: html`<code class="packet-id">${p.hash}</code><span class="packet-gloss">A fingerprint of the packet, the same at every radio that receives it. It is not its content.</span>` },
-        ] })}
+        ${links.length ? html`<div class="table-scroll"><table class="table packet-hops__table"><caption>Every hop recorded</caption>
+          <thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Copies</th></tr></thead>
+          <tbody>${links.map((l) => html`<tr><td>${l.from}</td><td>${l.to} ${chip(l.chip)}</td><td>${l.copies}</td></tr>`)}</tbody>
+        </table></div>` : nothing}
         <p class="meta"><a class="packet-json" href=${json}>This packet as JSON</a></p>
-      </section>`;
+      </details>
+      ${about()}`;
   }
 
   // ---- Start ----
@@ -338,34 +369,21 @@ export async function mount(ctx: Context) {
   // the open packet says for itself that it is being read.
   selection = urlState(selectionSchema, { signal });
   selection.subscribe((to) => { void open(to, true); }, { signal });
-  void open(selection.get(), false);
+  const byHistory = traversed;
+  traversed = false;
+  void open(selection.get(), byHistory && !!selection.get().packet);
   void loadDelivery();
   try { await loadFirst(); }
   catch { if (!signal.aborted) store.set({ failed: true }); }
   if (signal.aborted) return;
   store.set({ loading: false });
+  // Back to the list from a packet: the focus goes to that packet's row, or the list's heading, not to nothing.
+  if (byHistory && !selection.get().packet) requestAnimationFrame(() => {
+    if (signal.aborted || document.activeElement !== document.body) return;
+    const rows = [...ctx.root.querySelectorAll<HTMLElement>(".packet-row")];
+    const row = lastOpen && (rows.find((r) => r.dataset.packet === lastOpen!.packet && r.dataset.at === lastOpen!.at) ?? rows.find((r) => r.dataset.packet === lastOpen!.packet));
+    (row || ctx.root.querySelector<HTMLElement>("#packet-list-heading"))?.focus({ preventScroll: true });
+  });
   const savedY = Number(history.state?.scrollY) || 0;
   if (savedY > 0 && scrollY < savedY - 4) requestAnimationFrame(() => { if (!signal.aborted) scrollTo({ top: savedY, behavior: "instant" }); });
-}
-
-/** Beside the list on a wide screen while no packet is open: what opening one shows, in the path's own boxes. */
-function howTo() {
-  const example: Step[] = [{ role: "sender", label: "Sender", note: "not known", known: false }, { role: "repeater", n: 1, label: "7b", note: "1 of 4", named: false }, { role: "repeater", n: 2, label: "c0", note: "1 of 9", named: false }, { role: "receiver", label: "Gateway radio", note: "heard it" }];
-  return html`<div class="packet-how">
-    <h2>Choose a packet to see how it reached the gateways</h2>
-    <p>Its path is drawn like this, from the sender to each gateway radio that heard it:</p>
-    <ol class="packet-path" aria-hidden="true">${example.map(stepView)}</ol>
-    <p>Each box between the two ends is a <strong>hop</strong>: a repeater that passed the packet on. A repeater stamps the packet with only the first characters of its key, such as <code>7b</code>. “1 of 4” means four nodes on record share those characters, so the repeater is one of them and is not named.</p>
-    <p>Under the path: the gateway radios that were listening and did not hear it, kept apart from those that cannot be spoken for.</p>
-  </div>`;
-}
-
-/** One box of a path: the sender, a repeater, or the radio that heard it. */
-function stepView(step: Step) {
-  const cls = step.role === "sender" ? `packet-step packet-step--sender${step.known ? " is-known" : ""}` : step.role === "receiver" ? "packet-step packet-step--receiver" : `packet-step${step.named ? " is-named" : ""}`;
-  return html`<li class=${cls}>
-    ${step.role === "repeater" ? html`<span class="packet-step__n">${step.n}</span>` : nothing}
-    <span class="packet-step__label">${step.label}</span>
-    <span class="packet-step__note">${step.note}</span>
-  </li>`;
 }

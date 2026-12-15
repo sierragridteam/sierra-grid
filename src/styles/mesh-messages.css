@@ -55,7 +55,7 @@
 .reach-switch { margin: 0 0 var(--space-4); min-width: 0; max-width: 100%; overflow: hidden; }
 /* A gateway's name is typed by its owner: each choice is a full-height target, wraps to the next row, and a long name is cut. */
 .reach-switch .segmented { display: block; max-width: 100%; overflow: visible; }
-.reach-switch .segmented fieldset { display: flex; flex-wrap: wrap; width: auto; min-width: 0; max-width: 100%; }
+.reach-switch .segmented fieldset { display: inline-flex; flex-wrap: wrap; width: auto; min-width: 0; max-width: 100%; }
 .reach-switch .segmented__option { flex: 0 1 auto; min-width: 44px; min-height: 44px; max-width: min(100%, 18rem); }
 .reach-switch .segmented__option > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reach-switch--link .link-more { display: inline-flex; align-items: center; min-height: 44px; }
@@ -82,18 +82,18 @@
 .reach-more { margin-top: var(--space-3); }
 .reach-more > ul { margin-top: var(--space-3); }
 .reach-sub { margin: var(--space-4) 0 var(--space-2); font-family: var(--font-ui); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
-.reach-how { max-width: 70rem; }
-.reach-key { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-3) var(--space-5); }
 .reach-footnote { margin-top: var(--space-4); max-width: 90ch; }
 /* The gateways to choose from: a name that leads to its page, and a line about it. */
 .reach-choices { display: grid; gap: 0; margin: 0 0 var(--space-4); padding: 0; list-style: none; max-width: 60rem; border-top: var(--border-soft); }
 .reach-choices li { display: grid; gap: 2px; min-width: 0; padding-block: var(--space-3); border-bottom: var(--border-soft); overflow-wrap: anywhere; }
 .reach-choice { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 /* A node's report: which gateways hear its announcements. */
-.report-heard { display: grid; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+/* One column that may be narrower than its longest label: a chip wraps instead of widening the block past its card. */
+.report-heard { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+.report-heard__chips .badge { white-space: normal; }
 .report-heard > * { margin: 0; }
 .report-heard__answer { color: var(--ink-strong); font-weight: var(--fw-semibold); }
-.report-heard__list { display: grid; gap: var(--space-2); padding: 0; list-style: none; }
+.report-heard__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: 0; list-style: none; }
 .report-heard__list li { display: grid; gap: 1px; min-width: 0; font-size: var(--fs-small); }
 .report-heard__list li a { font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
 @media (max-width: 720px), (pointer: coarse) {
@@ -101,3 +101,10 @@
   .reach-state .btn, .report-heard .btn { min-height: 44px; min-width: 44px; }
   .reach-more > summary { min-height: 44px; display: flex; align-items: center; }
 }
+
+/* "About this data": the page's sentences, once, folded (the report's own details style). */
+.messages-about, .reach-about { display: grid; gap: var(--space-3); }
+.messages-about > p, .reach-about > p { margin: 0 0 var(--space-3); max-width: 75ch; color: var(--ink-secondary); font-size: var(--fs-ui); }
+.reach-list--prefixes li, .reach-list .meta, .message__meta, .report-heard__chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.report-heard__chips { margin: 0; }
+@media (max-width: 720px), (pointer: coarse) { .messages-about > summary, .reach-about > summary { min-height: 44px; display: flex; align-items: center; } }
