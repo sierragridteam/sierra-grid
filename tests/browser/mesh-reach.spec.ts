@@ -72,7 +72,8 @@ test("a gateway's page: the map of its named, placed repeaters, their list, and 
   await ready(page);
   await expect(page.locator("h1")).toHaveText("What TEST Harbor Gtwy hears");
   await expect(page.locator(".reach-offmap")).toHaveText("Not on the map");
-  await expect(page.locator("#reach-drawn")).toHaveText("Gateway not on the map: no position.");
+  // Said once, by the chip.
+  await expect(page.locator("#reach-drawn")).toHaveCount(0);
   await expect(page.locator(".reach-list--nodes li")).toHaveText([/TEST Elm Rptr/]);
   await expect(page.locator("sierra-geo-map")).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -224,7 +225,7 @@ test("nothing is said about positions until they are read", async ({ page }) => 
   await expect(page.locator(".reach-gateway")).not.toContainText(/No position|Not placed|No report|Not on the map/);
   // Read: this gateway shares none, and now that is said.
   await expect(page.locator(".reach-offmap")).toHaveText("Not on the map");
-  await expect(page.locator("#reach-drawn")).toHaveText("Gateway not on the map: no position.");
+  await expect(page.locator("#reach-drawn")).toHaveCount(0);
 });
 
 test("the gateway switch on a phone: 44 px choices that wrap and cut long names, and a link to the list when there are many", async ({ page }) => {

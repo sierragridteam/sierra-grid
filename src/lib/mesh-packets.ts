@@ -20,6 +20,8 @@
  *   the page keeps folded.
  */
 import { regionTimeZone } from "./time.ts";
+// Both modules use functions of the other only when called, never while loading.
+import { nameText } from "./mesh-messages.ts";
 
 export const PACKET_KINDS = ["ADVERT", "CHANNEL_TEXT", "CHANNEL_DATA", "RADIO_CHECK"] as const;
 export type PacketKind = (typeof PACKET_KINDS)[number];
@@ -67,8 +69,14 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const ms = (value: unknown) => (typeof value === "string" && value ? Date.parse(value) : NaN);
 const plural = (n: number, one: string, many = one + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const list = (items: string[]) => (items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
-/** "SIERRA Pinebrook Gtwy" stays whole: a reader looks for their own radio by its full name. */
-const named = (node: PacketNode) => node.name || "A radio without a name";
+/**
+ * A radio's name as this page shows it. It is the service's and still a string
+ * from outside: one line, bounded, with what draws nothing or overrides the
+ * direction of the line taken out (`nameText`). "SIERRA Pinebrook Gtwy" stays whole.
+ */
+export const named = (node: { name?: string | null }) => nameText(node.name) || "A radio without a name";
+/** A key prefix is hex from the service; it is bounded all the same. */
+const prefixText = (value: unknown) => nameText(value, 16) || "??";
 
 const clock = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const dayOf = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, weekday: "short", month: "short", day: "numeric" });
@@ -134,11 +142,11 @@ export function reporting(read: Read<Delivery>, now: number): Reporting {
   const names = list(radios.map(named));
   const quietText = quiet.length ? `${plural(quiet.length, "other radio")} last reported ${list(quiet.map((r) => dayAndMinute(r.lastHour)))}` : "";
   if (!Number.isFinite(last))
-    return { state: "silent", radios: [], quiet, value: "None", sub: "No gateway radio has sent a record in the days the record covers", line: "No gateway radio is reporting.",
+    return { state: "silent", radios: [], quiet, value: "None", sub: "No record arriving", line: "No gateway radio is reporting.",
       warning: "No gateway radio is sending a record: recent packets are not listed." };
   if (now - last > STREAM_STALE_MS)
     return { state: "behind", radios: [], quiet, value: "Not known",
-      sub: `No record has arrived since ${dayAndMinute(last)}, so which radios are reporting is not known`, line: "Which gateway radios are reporting is not known.",
+      sub: "Record not current", line: "Which gateway radios are reporting is not known.",
       warning: `No gateway record since ${dayAndMinute(last)}: later packets are not listed.` };
   return { state: "current", radios, quiet, value: String(radios.length || "—"),
     sub: [radios.length ? names : "A record arrived, but no radio has a whole hour on record yet", quietText].filter(Boolean).join(" · "),
@@ -238,7 +246,7 @@ export function hopSummary(packets: Packet[], s: Pick<ListState, "loading" | "fa
   if (spread) {
     const range = spread.min === spread.max ? `${spread.min}` : `${spread.min} to ${spread.max}`;
     return { value: `${plural(spread.median, "hop")} typical`, sub: `${range} in the ${spread.count.toLocaleString("en-US")} listed`,
-      line: `Longest recorded path: typically ${plural(spread.median, "hop")} (${range} in the ${spread.count.toLocaleString("en-US")} listed).` };
+      line: `Longest path: typically ${plural(spread.median, "hop")}.` };
   }
   if (s.failed && !packets.length) return { value: "—", sub: "Not known: the packet record could not be read", line: "" };
   if (s.loading) return { value: "…", sub: "Reading the packet record", line: "" };
@@ -254,8 +262,8 @@ export function hopSummary(packets: Packet[], s: Pick<ListState, "loading" | "fa
  * this short names nobody; "Unknown": no node on record has it).
  */
 export function hopWords(hop: Hop): { label: string; chip: string; named: boolean; id?: string } {
-  const prefix = hop.prefix || "??";
-  if (hop.node && hop.candidates <= 1) return { label: hop.node.name || prefix, chip: "", named: true, id: hop.node.id };
+  const prefix = prefixText(hop.prefix);
+  if (hop.node && hop.candidates <= 1) return { label: nameText(hop.node.name) || prefix, chip: "", named: true, id: hop.node.id };
   if (hop.candidates > 1) return { label: prefix, chip: `1 of ${hop.candidates}`, named: false };
   return { label: prefix, chip: hop.candidates === 1 ? "1 known" : "Unknown", named: false };
 }
@@ -278,8 +286,9 @@ export function packetTitle(p: Packet, text = ""): { title: string; cut: boolean
     const cut = chars.length > TITLE_MAX || line !== text;
     return { title: chars.length > TITLE_MAX ? `${chars.slice(0, TITLE_MAX).join("").trimEnd()}…` : cut ? `${line}…` : line, cut };
   }
-  if (p.kind === "ADVERT" && p.sender?.name) return { title: `Announcement from ${p.sender.name}`, cut: false };
-  if (p.kind === "RADIO_CHECK" && p.check?.sender?.name) return { title: `Radio check from ${p.check.sender.name}`, cut: false };
+  const announcer = p.kind === "ADVERT" ? nameText(p.sender?.name) : "", checker = p.kind === "RADIO_CHECK" ? nameText(p.check?.sender?.name) : "";
+  if (announcer) return { title: `Announcement from ${announcer}`, cut: false };
+  if (checker) return { title: `Radio check from ${checker}`, cut: false };
   return { title: kindWords(p.kind).label, cut: false };
 }
 
@@ -294,6 +303,8 @@ export function packetReach(d: PacketDetail): Reach {
   const least = Math.min(...counted), most = Math.max(...counted);
   const hops = !counted.length ? "Not repeated" : least === most ? hopsText(most) : `${least} to ${plural(most, "hop")}`;
   const listening = copies.length + notHeard.length;
+  // Under a cap only the newest copies were read: who else has one is not known, so there is no "of N".
+  if (packet.copiesCapped) return { value: copies.length === 1 ? named(copies[0].radio) : plural(copies.length, "gateway"), sub: hops, chips };
   if (listening === 1) return { value: named(copies[0].radio), sub: hops, chips };
   return { value: `${copies.length} of ${listening} gateways`, sub: hops, chips };
 }
@@ -317,7 +328,9 @@ export function gatewayRows(d: PacketDetail): GatewayRow[] {
         hops: c.hops === null || c.hops === undefined ? "Not repeated" : c.hops === 0 ? "Direct" : String(c.hops), heard: packetClock(c.heardAt), signal: signalShort(c), copies: c.timesHeard > 1 ? `${c.timesHeard} copies` : "",
         lastHop: w ? { label: w.label, chip: w.chip, id: w.id } : undefined };
     }),
-    ...d.notHeard.map((r): GatewayRow => ({ id: r.id, name: named(r), state: "none", status: "No copy", tone: "elevated", ...blank })),
+    // Under a cap a gateway without a copy here may have an older one: "No copy listed", not "No copy".
+    ...d.notHeard.map((r): GatewayRow => (d.packet.copiesCapped ? { id: r.id, name: named(r), state: "off", status: "No copy listed", tone: "muted", ...blank }
+      : { id: r.id, name: named(r), state: "none", status: "No copy", tone: "elevated", ...blank })),
     ...d.unknown.map((r): GatewayRow => ({ id: r.id, name: named(r), state: "off", status: "Not listening", tone: "muted", ...blank })),
   ];
 }
@@ -334,7 +347,7 @@ export type Step =
  */
 export function pathSteps(copy: Copy, packet: Packet): { steps: Step[]; text: string } {
   const from = packet.kind === "RADIO_CHECK" ? packet.check?.sender : packet.kind === "ADVERT" ? packet.sender : null;
-  const first: Step = from?.name ? { role: "sender", label: from.name, chip: "", id: from.id } : { role: "sender", label: "Sender", chip: "Unknown" };
+  const first: Step = nameText(from?.name) ? { role: "sender", label: nameText(from?.name), chip: "", id: from!.id } : { role: "sender", label: "Sender", chip: "Unknown" };
   const hops = copy.path.map((hop, i): Step => { const w = hopWords(hop); return { role: "repeater", n: i + 1, label: w.label, chip: w.chip, named: w.named, id: w.id }; });
   const last: Step = { role: "receiver", label: named(copy.radio), chip: copy.hops === null ? "Not repeated" : "", id: copy.radio.id };
   const steps = [first, ...hops, last];
@@ -363,6 +376,18 @@ export const ABOUT_DATA: string[] = [
 export const signalShort = (copy: Pick<Copy, "snr" | "rssi">) =>
   [Number.isFinite(copy.snr) ? `${signed(Math.round(copy.snr * 10) / 10)} dB` : "", Number.isFinite(copy.rssi) ? `${signed(copy.rssi)} dBm` : ""].filter(Boolean).join(" · ");
 export type LinkRow = { from: string; to: string; copies: number; chip: string };
+/**
+ * Whether the gateways' copies came in over different last hops. Only then is
+ * the last hop a column of the table: otherwise the path already shows it.
+ */
+export function lastHopsDiffer(d: PacketDetail): boolean {
+  const keys = new Set(d.copies.map((c) => { const hop = c.path.at(-1); return hop ? `${hop.prefix}|${hop.node?.id ?? ""}` : ""; }));
+  return keys.size > 1;
+}
+
+/** Past this many gateways with a copy, the choice of whose path is shown is a select, not a row of buttons. */
+export const PATH_SWITCH_MAX = 5;
+
 /** Every hop the recorded copies show, in the API's order (most seen first). */
 export function linkRows(d: PacketDetail): LinkRow[] {
   const end = (hop: Hop) => { const w = hopWords(hop); return w.named ? w.label : `${w.label} (${w.chip.toLowerCase()})`; };
@@ -378,8 +403,8 @@ export function linkRows(d: PacketDetail): LinkRow[] {
 /** Why a packet could not be shown. A 404 is an ordinary answer here: the record is short and some packets are never listed. */
 export function packetFailure(error: unknown): { title: string; text: string; missing: boolean } {
   const status = typeof error === "object" && error !== null && "status" in error ? Number((error as { status: unknown }).status) : 0;
-  if (status === 404 || status === 400) return { missing: true, title: "This packet is not on record", text: "Records are kept about 7 days, and a packet addressed to one node is never shown." };
-  return { missing: false, title: "This packet could not be read", text: "The service did not answer. That says nothing about the packet." };
+  if (status === 404 || status === 400) return { missing: true, title: "This packet is not on record", text: "Records are kept about 7 days." };
+  return { missing: false, title: "This packet could not be read", text: "The service did not answer." };
 }
 
 /** Under the title of the list: what it is, in a line. */

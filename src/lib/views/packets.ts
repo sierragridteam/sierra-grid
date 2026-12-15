@@ -24,10 +24,19 @@ import { badge, callout, closeLink, moreLink, propertyList, recordHeader, segmen
 import { defineSelect, type SelectProps } from "@sierragridteam/design-system/lib/select";
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
 import {
+  PATH_SWITCH_MAX, lastHopsDiffer, named,
   ABOUT, ABOUT_DATA, CAVEAT, PACKET_KINDS, gatewayRows, hopSummary, isPacketHash, kindWords, linkRows, listCount, listEmpty, listEnd, outOf, packetClock, packetDay, packetFacts,
   packetFailure, packetKey, packetReach, packetRow, packetTitle, pathSteps, reporting, showHeardBy,
   type Delivery, type ListState, type Packet, type PacketDetail, type PacketKind, type Read, type Step,
 } from "../mesh-packets";
+
+/**
+ * Back and Forward mount the page again (the router's doing), and a page that
+ * was just mounted has the focus on nothing. These two outlive a mount so the
+ * focus can be put where the reader was: on the packet they left, or its title.
+ */
+let traversed = false, lastOpen: { packet: string; at: string } | undefined;
+if (typeof addEventListener === "function") addEventListener("popstate", () => { traversed = true; });
 
 const PAGE = 100;
 /**
@@ -170,6 +179,7 @@ export async function mount(ctx: Context) {
       });
       return;
     }
+    lastOpen = { packet, at: to.at };
     store.set({ selected: { packet, at: to.at }, opened: { state: "loading" }, pathOf: "" });
     // The open packet's title takes the focus, so a keyboard or screen reader lands on the answer.
     // It is a new element once the packet has loaded, so it is focused again then, unless the reader has moved on.
@@ -243,7 +253,7 @@ export async function mount(ctx: Context) {
                 </a></li>`;
               })}</ol>
             </div>` : nothing}
-          ${s.failed && !s.packets.length ? callout(html`<p>Nothing here says what was or was not heard.</p><button class="btn btn--outline" data-retry>Try again</button>`, { tone: "brass" })
+          ${s.failed && !s.packets.length ? html`<p><button class="btn btn--outline" data-retry>Try again</button></p>`
             : s.failed ? html`<p class="meta" role="status">Newer packets could not be read; the list is as of ${fmt(s.readAt)}.</p>` : nothing}
           ${!s.loading && !s.failed && !s.packets.length ? (() => { const empty = listEmpty(listState); return html`<div class="browser-empty"><h2>${empty.title}</h2><p>${empty.text}</p>${kind && !s.next ? moreLink(link({ packetKind: "" }), "Show every kind") : nothing}</div>`; })() : nothing}
           ${!s.loading && (s.packets.length || s.next) ? html`<sierra-load-more class="browser-pagination" .props=${{
@@ -261,8 +271,8 @@ export async function mount(ctx: Context) {
   }, { signal });
 
   // ---- The trail: Mesh network / Packets heard / this packet ----
-  const narrow = matchMedia("(max-width: 1099px)");
-  narrow.addEventListener("change", () => paintTrail(store.get()), { signal });
+  const stacked = matchMedia("(max-width: 1099px)");
+  stacked.addEventListener("change", () => paintTrail(store.get()), { signal });
   const paintTrail = (s: Page) => {
     const trail = $("trail"), mesh = viewFor("mesh"), here = viewFor("packets");
     const crumb = (text: string, href?: string) => { const el = document.createElement(href ? "a" : "span"); el.textContent = text; if (href) (el as HTMLAnchorElement).href = href; else el.setAttribute("aria-current", "page"); return el; };
@@ -270,7 +280,7 @@ export async function mount(ctx: Context) {
     const title = !s.selected.packet ? "" : s.opened.state === "ready" ? packetTitle(s.opened.value.packet, packetMessage(s.opened.value.packet.message)?.text).title : "Packet";
     // Where the open packet stands alone (a phone), its kind and title are right under the trail, so the trail ends at the list.
     const clipped = [...title].length > 40 ? `${[...title].slice(0, 40).join("").trimEnd()}…` : title;
-    const short = narrow.matches ? "" : clipped;
+    const short = stacked.matches ? "" : clipped;
     const list = crumb(here.label, title ? link({ packet: "", packetAt: "" }) : undefined);
     if (title) list.addEventListener("click", (event) => { const e = event as MouseEvent; if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); select({ packet: "", at: "" }); });
     const want = [mesh.label, here.label, short].filter(Boolean).join(" / ");
@@ -297,12 +307,12 @@ export async function mount(ctx: Context) {
     const said = packetMessage(p.message);
     const title = packetTitle(p, said?.text), reach = packetReach(d), rows = gatewayRows(d), links = linkRows(d);
     const heard = d.copies, shown = heard.find((c) => c.radio.id === s.pathOf) ?? heard[0];
-    const path = shown ? pathSteps(shown, p) : undefined;
+    const path = shown ? pathSteps(shown, p) : undefined, lastHops = lastHopsDiffer(d);
     const json = `${GRID_API_ORIGIN}/api/v1/mesh/packets/${p.hash}?at=${encodeURIComponent(p.firstHeardAt)}`;
     const node = (id: string | undefined, name: string) => (id ? html`<a href=${nodeReport(id)}><bdi>${name}</bdi></a>` : html`<bdi>${name}</bdi>`);
     const stepLabel = (x: Step) => html`${x.role === "repeater" && !x.named ? html`<code>${x.label}</code>` : node(x.id, x.label)} ${chip(x.chip)}`;
     return html`
-      ${recordHeader({ tags: [kindWords(p.kind).label], title: title.title, actions: close })}
+      ${recordHeader({ tags: title.title === kindWords(p.kind).label ? [] : [kindWords(p.kind).label], title: title.title, actions: close })}
       <div class="stats stats--compact packet-facts">
         ${said ? html`${stat({ label: "Channel", value: said.channelName, href: stateUrl({ ...changeView(state, "messages"), channel: said.channel, timeExplicit: false }), actionLabel: `Messages on ${said.channelName}` })}
           ${stat({ label: "Name", value: html`<bdi>${said.sender}</bdi>`, sub: chip("Unverified") })}` : nothing}
@@ -310,18 +320,21 @@ export async function mount(ctx: Context) {
         ${stat({ label: "Reached", value: reach.value, sub: html`${reach.sub} ${reach.chips.map(chip)}` })}
       </div>
 
-      ${path ? block("Path", html`${heard.length > 1 ? html`<div class="reach-switch packet-switch">${segmented({ name: "packet-path-gateway", label: "Path to", options: heard.map((c) => ({ value: c.radio.id, label: c.radio.name || "A gateway without a name" })), value: shown!.radio.id, onChange: (value) => store.set({ pathOf: value }) })}</div>` : nothing}<div class="packet-path" data-path=${path.text}>${timeline({ label: `Path: ${path.text}`, items: path.steps.map((x) => ({
+      ${path ? block("Path", html`${heard.length <= 1 ? nothing : heard.length > PATH_SWITCH_MAX
+        ? html`<div class="packet-switch packet-switch--select"><sierra-select .props=${{ id: "packet-path-gateway", value: shown!.radio.id, variant: "filter", label: "Path to", prefix: "Path to", options: heard.map((c) => ({ value: c.radio.id, label: named(c.radio) })) } satisfies SelectProps}
+            @change=${(event: Event) => store.set({ pathOf: (event.currentTarget as { value?: string }).value || "" })}></sierra-select></div>`
+        : html`<div class="reach-switch packet-switch">${segmented({ name: "packet-path-gateway", label: "Path to", options: heard.map((c) => ({ value: c.radio.id, label: named(c.radio) })), value: shown!.radio.id, onChange: (value) => store.set({ pathOf: value }) })}</div>`}<div class="packet-path" data-path=${path.text}>${timeline({ label: `Path: ${path.text}`, items: path.steps.map((x) => ({
         time: x.role === "sender" ? "Sent" : x.role === "receiver" ? "Heard" : String(x.n), label: stepLabel(x), state: x.role === "receiver" ? "now" as const : "past" as const })) })}</div>`, "packet-path") : nothing}
 
       ${block("Gateways", html`<div class="table-scroll"><table class="table table--cards table--fields packet-gateways">
-        <thead><tr><th scope="col">Gateway</th><th scope="col">Status</th><th scope="col">Hops</th><th scope="col">Heard (PT)</th><th scope="col">SNR · RSSI</th><th scope="col">Last hop</th></tr></thead>
+        <thead><tr><th scope="col">Gateway</th><th scope="col">Status</th><th scope="col">Hops</th><th scope="col">Heard (PT)</th><th scope="col">SNR · RSSI</th>${lastHops ? html`<th scope="col">Last hop</th>` : nothing}</tr></thead>
         <tbody>${rows.map((r) => html`<tr>
           <th scope="row">${node(r.id, r.name)}</th>
           <td data-label="Status"><span class="packet-status">${badge(r.status, { tone: r.tone, dot: r.state === "heard" })}${chip(r.copies)}</span></td>
           <td data-label="Hops">${r.hops || "—"}</td>
           <td data-label="Heard (PT)">${r.heard || "—"}</td>
           <td data-label="SNR · RSSI">${r.signal || "—"}</td>
-          <td data-label="Last hop">${r.lastHop ? html`${r.lastHop.id ? node(r.lastHop.id, r.lastHop.label) : html`<code>${r.lastHop.label}</code>`} ${chip(r.lastHop.chip)}` : "—"}</td>
+          ${lastHops ? html`<td data-label="Last hop">${r.lastHop ? html`${r.lastHop.id ? node(r.lastHop.id, r.lastHop.label) : html`<code>${r.lastHop.label}</code>`} ${chip(r.lastHop.chip)}` : "—"}</td>` : nothing}
         </tr>`)}</tbody></table></div>`, "packet-gateways")}
 
       <details class="report-older packet-details"><summary>Packet details</summary>
@@ -346,12 +359,21 @@ export async function mount(ctx: Context) {
   // the open packet says for itself that it is being read.
   selection = urlState(selectionSchema, { signal });
   selection.subscribe((to) => { void open(to, true); }, { signal });
-  void open(selection.get(), false);
+  const byHistory = traversed;
+  traversed = false;
+  void open(selection.get(), byHistory && !!selection.get().packet);
   void loadDelivery();
   try { await loadFirst(); }
   catch { if (!signal.aborted) store.set({ failed: true }); }
   if (signal.aborted) return;
   store.set({ loading: false });
+  // Back to the list from a packet: the focus goes to that packet's row, or the list's heading, not to nothing.
+  if (byHistory && !selection.get().packet) requestAnimationFrame(() => {
+    if (signal.aborted || document.activeElement !== document.body) return;
+    const rows = [...ctx.root.querySelectorAll<HTMLElement>(".packet-row")];
+    const row = lastOpen && (rows.find((r) => r.dataset.packet === lastOpen!.packet && r.dataset.at === lastOpen!.at) ?? rows.find((r) => r.dataset.packet === lastOpen!.packet));
+    (row || ctx.root.querySelector<HTMLElement>("#packet-list-heading"))?.focus({ preventScroll: true });
+  });
   const savedY = Number(history.state?.scrollY) || 0;
   if (savedY > 0 && scrollY < savedY - 4) requestAnimationFrame(() => { if (!signal.aborted) scrollTo({ top: savedY, behavior: "instant" }); });
 }

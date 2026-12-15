@@ -302,7 +302,8 @@ export function drawnText(g: GatewayHears, places: Placed): string {
   const drawn = g.at ? g.nodes.filter((n) => n.at).length : 0;
   if (places.read === "failed") return "Positions could not be read: nothing is drawn.";
   const cut = places.read === "partial" ? " Positions were not read to the end." : "";
-  if (!g.at) return `Gateway not on the map: ${g.where.toLowerCase()}.${cut}`;
+  // That the gateway is not on the map is its chip ("Not on the map"); only what is new is said here.
+  if (!g.at) return cut.trim();
   return `${drawn} of ${plural(g.nodes.length, "named repeater")} drawn.${cut}`;
 }
 
@@ -336,6 +337,8 @@ export function reachOfView(answer: ReachOf): ReachView {
   // Capped figures can be short of the truth, so an empty list under a cap is not a finding about these hours.
   const capped = "Newest 2,000 announcements only";
   if (!gateways.length && answer.advertsCapped) title = "No gateway listed";
+  // Nobody was asked: there was no gateway to hear it or not.
+  else if (!gateways.length && !(answer.radiosAsked > 0)) { title = "Not known"; lines.push("None listening"); }
   else if (!gateways.length) { title = "No gateway recorded it"; lines.push("Not proof it is out of reach"); }
   else {
     title = `Heard by ${plural(gateways.length, "gateway")}`;

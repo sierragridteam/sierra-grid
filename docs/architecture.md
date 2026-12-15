@@ -251,8 +251,10 @@ system parts:
 3. "Path", once, as a DS `timeline` (`pathSteps`): sender, each hop, the
    gateway. The same in one line is the list's accessible name.
 4. "Gateways", a table with a row per gateway (`gatewayRows`): status (Heard,
-   Heard late, No copy, Not listening), hops, time, signal, last hop. With two
-   or more copies a switch above the path chooses whose path (3) shows.
+   Heard late, No copy, Not listening), hops, time, signal. The last hop is a
+   column only when the copies came in over different ones (`lastHopsDiffer`);
+   otherwise the path shows it. With two or more copies a switch above the
+   path chooses whose path (3) shows; past `PATH_SWITCH_MAX` it is a select.
 5. Folded "Packet details" (id, kind, how sent, longest path, every hop
    recorded, the JSON) and folded "About this data".
 
@@ -267,6 +269,17 @@ system parts:
   prefix with "1 of N", "1 known" or "Unknown" (`hopWords`).
 - `notHeard` gateways were listening and have no copy ("No copy"); `unknown`
   ones are "Not listening", never a miss, and are left out of "N of M".
+- Under `copiesCapped` only the newest copies were read: "Reached" gives no
+  "of M", and a gateway without a copy is "No copy listed", not "No copy".
+- Every name on the page (gateway, node, sender, prefix) goes through
+  `named`/`nameText`: one bounded line, and it wraps inside its tile or cell.
+- Older pages are not read by themselves while the list is hidden (a phone
+  with a packet open), and at most `AUTO_LOADS_MAX` in a row without the
+  reader scrolling or pressing the button (`auto-load.ts`; Messages and the
+  report browser use it too). `<sierra-load-more>` measures a list that is
+  not rendered as in view, so the page decides, not the marker.
+- Back and Forward mount the page again; the focus is put on the row of the
+  packet just left, or on the open packet's title.
 - A gateway without a copy has no hops, time or signal: the cells are blank,
   never zero. `maxHops` above the copies' hops is a later repeat.
 - Which radios are reporting comes from `/api/v1/mesh/delivery`. When no

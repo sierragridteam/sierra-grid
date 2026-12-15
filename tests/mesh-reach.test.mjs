@@ -143,7 +143,7 @@ test("one gateway's map: the gateway, each named node with a position and a line
   assert.equal(drawnText(view[0], places), "1 of 2 named repeaters drawn.");
   // A gateway that cannot be placed draws nothing, and says why; its list is whole.
   assert.deepEqual(mapFeatures(view[1]), []);
-  assert.equal(drawnText(view[1], places), "Gateway not on the map: no position.");
+  assert.equal(drawnText(view[1], places), "", "that the gateway is not on the map is its chip, said once");
   assert.equal(view[1].nodes.length, 1);
   assert.equal(view[1].truncated, true);
   // Where the nodes are could not be read: nothing is drawn, and the list is whole.
@@ -296,4 +296,13 @@ test("a node's or gateway's name is a stranger's text too: one line, cut, withou
   assert.equal(reachOfView({ ...win, node: flipped, adverts: 1, advertsCapped: false, radiosAsked: 1, radios: [] }).name, "rtpR tseT");
   assert.equal(gatewayChoices(view, [], { state: "ready", receivers: [] })[0].name, "M".repeat(64) + " [cut]");
   assert.equal(gatewayChoices([], [], { state: "ready", receivers: [blank] })[0].name, "A gateway without a name");
+});
+
+test("a node no gateway was asked about is not known, never unheard", () => {
+  const node = { id: "meshcore:" + "a1".repeat(32), name: "TEST Alder Rptr" };
+  const none = reachOfView({ from: "2026-12-09T20:00:00Z", to: "2026-12-10T20:00:00Z", node, adverts: 0, advertsCapped: false, radiosAsked: 0, radios: [] });
+  assert.equal(none.title, "Not known");
+  assert.deepEqual(none.lines, ["None listening"]);
+  const asked = reachOfView({ from: "2026-12-09T20:00:00Z", to: "2026-12-10T20:00:00Z", node, adverts: 0, advertsCapped: false, radiosAsked: 2, radios: [] });
+  assert.equal(asked.title, "No gateway recorded it");
 });

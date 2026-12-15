@@ -145,7 +145,7 @@ export async function mount(ctx: Context) {
             <li><span class="mesh-key mesh-key--weight"></span>Thicker: more packets</li>
           </ul>
           <div id="reach-map" class="reach-map"></div>
-          ${s.places !== null ? html`<p class="meta" id="reach-drawn">${drawnText(g, s.places)}</p>` : nothing}
+          ${s.places !== null && drawnText(g, s.places) ? html`<p class="meta" id="reach-drawn">${drawnText(g, s.places)}</p>` : nothing}
           ${window_}
         </section>
         <aside class="reach-aside" aria-label="What this gateway hears">

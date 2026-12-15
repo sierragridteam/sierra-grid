@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ABOUT, ABOUT_DATA, CAVEAT, PACKET_KINDS, TITLE_MAX, gatewayRows, hopSpread, hopSummary, hopWords, hopsText, isPacketHash, kindWords, linkRows, listCount, listEmpty, listEnd, mostHopsText, outOf, packetClock, packetDay,
-  packetFacts, packetFailure, packetKey, packetReach, packetRow, packetTitle, pathSteps, reporting, showHeardBy, signalShort, signalText, STREAM_STALE_MS,
+  packetFacts, packetFailure, lastHopsDiffer, named, packetKey, packetReach, packetRow, packetTitle, pathSteps, reporting, showHeardBy, signalShort, signalText, STREAM_STALE_MS,
 } from "../src/lib/mesh-packets.ts";
 
 const now = Date.parse("2026-12-10T20:35:00Z");
@@ -79,7 +79,7 @@ test("the longest-path figure is named for what it is, and is not a number when 
   const some = hopSummary([packet({ maxHops: 4 }), packet({ maxHops: 35 }), packet({ maxHops: 8 })], { loading: false, failed: false });
   assert.equal(some.value, "8 hops typical");
   assert.equal(some.sub, "4 to 35 in the 3 listed");
-  assert.equal(some.line, "Longest recorded path: typically 8 hops (4 to 35 in the 3 listed).");
+  assert.equal(some.line, "Longest path: typically 8 hops.");
   assert.deepEqual(hopSummary([], { loading: false, failed: true }), { value: "—", sub: "Not known: the packet record could not be read", line: "" });
   assert.equal(hopSummary([], { loading: true, failed: false }).value, "…");
   assert.equal(hopSummary([], { loading: false, failed: false }).sub, "No repeated packet in the list");
@@ -248,11 +248,11 @@ test("the folded details: the packet's own facts and every hop recorded", () => 
 });
 
 test("a packet that is gone is an ordinary answer; a failed read concludes nothing", () => {
-  assert.deepEqual(packetFailure({ status: 404 }), { missing: true, title: "This packet is not on record", text: "Records are kept about 7 days, and a packet addressed to one node is never shown." });
+  assert.deepEqual(packetFailure({ status: 404 }), { missing: true, title: "This packet is not on record", text: "Records are kept about 7 days." });
   assert.equal(packetFailure({ status: 400 }).missing, true);
   const failed = packetFailure(new Error("network"));
   assert.equal(failed.missing, false);
-  assert.equal(failed.text, "The service did not answer. That says nothing about the packet.");
+  assert.equal(failed.text, "The service did not answer.");
 });
 
 test("sentences are said once: one line under the title, one caveat, and the rest in the folded block", () => {
@@ -262,4 +262,44 @@ test("sentences are said once: one line under the title, one caveat, and the res
   // What the labels mean, and what is never here.
   for (const term of ["“1 of 4”", "Not listening:", "No copy:", "With one gateway listening", "Nobody verifies it", "never listed", "about 7 days"]) assert.ok(about.includes(term), term);
   assert.ok(ABOUT_DATA.length <= 5);
+});
+
+test("every name on the open packet is one bounded line, whatever the service sends", () => {
+  const hostile = "\u202E" + "W".repeat(300), radio = { id: "meshcore:" + "0a".repeat(32), name: hostile, placeIds: [] };
+  const sender = { id: "meshcore:" + "d4".repeat(32), name: hostile, placeIds: [] };
+  const bounded = (text, what) => { assert.ok([...text].length <= 100, `${what}: ${[...text].length} characters`); assert.doesNotMatch(text, /[\u202A-\u202E\u2066-\u2069\n]/, what); };
+  bounded(named(radio), "a gateway's name");
+  assert.equal(named({ name: "\u200B" }), "A radio without a name");
+  const advert = packet({ kind: "ADVERT", sender });
+  bounded(packetTitle(advert).title, "an announcement's title");
+  bounded(packetTitle(packet({ kind: "RADIO_CHECK", check: { sender } })).title, "a radio check's title");
+  const path = [hop("a71c", 1, sender), hop("x".repeat(200), 3)];
+  const d = { packet: advert, copies: [copy(radio, path)], notHeard: [radio], unknown: [radio], links: [{ from: path[0], to: path[1], toReceiver: false, copies: 1, samePrefix: false }] };
+  bounded(packetReach(d).value, "the Reached tile");
+  for (const row of gatewayRows(d)) { bounded(row.name, "a gateway row"); if (row.lastHop) bounded(row.lastHop.label, "a last hop"); }
+  for (const step of pathSteps(d.copies[0], advert).steps) bounded(step.label, "a step of the path");
+  assert.ok(pathSteps(d.copies[0], advert).text.length < 400);
+  for (const link of linkRows(d)) { bounded(link.from, "a hop"); bounded(link.to, "a hop"); }
+  bounded(hopWords(path[1]).label, "a prefix");
+});
+
+test("under a cap on copies nobody is said to have none, and no share of the gateways is given", () => {
+  const a = { id: "meshcore:" + "0a".repeat(32), name: "TEST Ridge Gtwy" }, b = { id: "meshcore:" + "0b".repeat(32), name: "TEST Harbor Gtwy" }, c = { id: "meshcore:" + "0c".repeat(32), name: "TEST Summit Gtwy" };
+  const d = (capped) => ({ packet: packet({ copiesCapped: capped }), copies: [copy(a, []), copy(b, [])], notHeard: [c], unknown: [], links: [] });
+  assert.equal(packetReach(d(false)).value, "2 of 3 gateways");
+  assert.equal(gatewayRows(d(false))[2].status, "No copy");
+  const capped = packetReach(d(true));
+  assert.equal(capped.value, "2 gateways");
+  assert.deepEqual(capped.chips, ["Newest copies only"]);
+  assert.deepEqual([gatewayRows(d(true))[2].status, gatewayRows(d(true))[2].state], ["No copy listed", "off"]);
+  assert.equal(packetReach({ ...d(true), copies: [copy(a, [])] }).value, "TEST Ridge Gtwy");
+});
+
+test("the last hop is a column only when the gateways' copies came in over different ones", () => {
+  const a = { id: "meshcore:" + "0a".repeat(32), name: "TEST Ridge Gtwy" }, b = { id: "meshcore:" + "0b".repeat(32), name: "TEST Harbor Gtwy" };
+  const d = (copies) => ({ packet: packet(), copies, notHeard: [], unknown: [], links: [] });
+  assert.equal(lastHopsDiffer(d([copy(a, [hop("e1", 2)])])), false, "one copy: the path shows it");
+  assert.equal(lastHopsDiffer(d([copy(a, [hop("7f", 0), hop("e1", 2)]), copy(b, [hop("e1", 2)])])), false);
+  assert.equal(lastHopsDiffer(d([copy(a, [hop("e1", 2)]), copy(b, [hop("7f", 0)])])), true);
+  assert.equal(lastHopsDiffer(d([copy(a, [hop("e1", 2)]), copy(b, [])])), true, "one came direct");
 });

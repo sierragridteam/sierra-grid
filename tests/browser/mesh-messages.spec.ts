@@ -103,7 +103,8 @@ test("a read that failed or a record that is behind concludes nothing about any 
   await mockMesh(page, { messages: (route) => broken(route) });
   await page.goto("/mesh/messages/"); await ready(page);
   await expect(page.locator("#message-count")).toHaveText("The messages could not be read.");
-  await expect(page.locator(".messages-main")).toContainText("Nothing here says what was or was not said on any channel.");
+  // Said once: the count is the statement, and under it is the way to try again.
+  expect((await page.locator(".messages-main").innerText()).match(/could not be read/g)?.length).toBe(1);
   await expect(page.locator(".channel")).toHaveCount(0);
   await expect(page.locator("#content")).not.toContainText(/Nothing heard|Nothing recorded|Nothing listed|No message/);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();

@@ -117,7 +117,7 @@ export async function mount(ctx: Context) {
             ${s.readAt ? html`<button type="button" class="filter-reset" ?disabled=${s.refreshing || s.loadingMore} @click=${() => void refresh()}>${s.refreshing ? "Reading…" : "Check for newer"}</button>` : nothing}
           </div>
           ${s.loading && !s.messages.length ? html`<div aria-hidden="true">${[0, 1, 2, 3, 4].map(() => html`<div class="skeleton skeleton--row"></div>`)}</div>` : nothing}
-          ${s.failed && !s.messages.length ? callout(html`<p>Nothing here says what was or was not said on any channel.</p><button class="btn btn--outline" data-retry>Try again</button>`, { tone: "brass" })
+          ${s.failed && !s.messages.length ? html`<p><button class="btn btn--outline" data-retry>Try again</button></p>`
             : s.failed ? html`<p class="meta" role="status">Newer messages could not be read; the conversation is as of ${fmt(s.readAt)}.</p>` : nothing}
           ${!s.loading && !s.failed && s.channels !== null && !channels.length && !s.messages.length ? html`<div class="browser-empty"><h2>${NO_CHANNELS.title}</h2><p>${NO_CHANNELS.text}</p></div>` : nothing}
           ${s.loading && !s.messages.length ? nothing : repeat(heard, (g) => g.channel, (g) => channelView(g.channel, g.messages, listState))}

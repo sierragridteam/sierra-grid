@@ -59,6 +59,11 @@
 .packet-gateways :is(th, td) { padding-inline: var(--space-2); }
 .packet-gateways td { white-space: nowrap; }
 .packet-gateways td[data-label="Last hop"] { white-space: normal; }
+/* A name is the service's and bounded, and still never wider than its box: it wraps inside the tile, the cell and the step. */
+.packet-facts .stat { min-width: 0; }
+.packet-facts :is(.stat__value, .stat__sub), .packet-detail .record-header__title, .packet-path .ds-timeline__label, .packet-gateways :is(th[scope="row"], td[data-label="Last hop"]) { min-width: 0; overflow-wrap: anywhere; }
+.packet-gateways th[scope="row"] { max-width: 14rem; white-space: normal; }
+.packet-switch--select { max-width: 20rem; }
 .packet-switch { margin-bottom: var(--space-3); }
 .packet-gateways td[data-label="Last hop"] .badge { margin-block: 2px; }
 .packet-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
@@ -80,6 +85,8 @@
   .packet-detail .record-header__actions .btn, .packet-facts .stat__action { min-width: 44px; min-height: 44px; }
   .packet-detail :is(td, th, .ds-timeline__label) a, .packet-json, .packets-browser .filter-reset { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
   .packet-details > summary, .packet-about > summary { padding-block: var(--space-3); min-height: 44px; }
+  /* The trail's links, on the page whose trail is the way back to the list. */
+  body:has(.packets-browser) #trail a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }
 
 /* A message on a public channel: what it says, under its packet's row and at the head of the open packet.

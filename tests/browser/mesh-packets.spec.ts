@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { answer, fromApi } from "./api-origin";
-import { json, mockMesh, packetsAnswer, ridge as mockRidge } from "./mesh-mock";
+import { json, mockMesh, packetDetails, packetsAnswer, ridge as mockRidge } from "./mesh-mock";
 
 /**
  * Packets heard (/mesh/packets/): the list is the API's own today; what a
@@ -226,6 +226,8 @@ test("an open packet is a header, four facts, one path and one table; the rest i
   // On a phone the same packet is one column with nothing wider than the screen.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  // The trail's links are 44 px to tap there, and Back from the packet leaves the focus on its row, not on nothing.
+  for (const box of await page.locator("#trail a").evaluateAll((links) => links.map((a) => a.getBoundingClientRect().height))) expect(box).toBeGreaterThanOrEqual(44);
   // There the packet's title is the first heading seen: the list's stays for a screen reader, and the trail ends at the list, not at the text again.
   await expect(page.locator("#trail")).toHaveText("Mesh network / Packets heard");
   await expect(page.locator("#trail a")).toHaveText(["Mesh network", "Packets heard"]);
@@ -236,14 +238,81 @@ test("an open packet is a header, four facts, one path and one table; the rest i
   // Not repeated is said as that, never as zero hops.
   await page.goto("/mesh/packets/?packet=00000000000000a3"); await ready(page);
   await expect(detail.locator(".packet-gateways tbody td[data-label='Hops']")).toHaveText("Not repeated", { timeout: 30000 });
-  await expect(detail.locator(".record-header__title")).toHaveText(/\S/);
+  // With no better title than its kind, the kind is said once: as the title, not also as a tag above it.
+  await expect(detail.locator(".record-header__title")).toHaveText("Channel data");
+  await expect(detail.locator(".record-header .feed-item__tag")).toHaveCount(0);
+  // One copy: its last hop is in the path, not also a column.
+  await expect(detail.locator(".packet-gateways thead th")).toHaveText(["Gateway", "Status", "Hops", "Heard (PT)", "SNR · RSSI"]);
+  // Back and forward: the focus follows the reader, never left on the page's body.
+  await page.locator(".record-header__actions a").click();
+  await page.locator("#packet-rows .packet-row").first().click();
+  await expect(detail.locator(".record-header__title")).toBeFocused();
+  await page.goBack();
+  await expect(page.locator("#packet-detail .record-header")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+  await page.locator("#packet-rows .packet-row").first().click();
+  await expect(detail.locator(".record-header__title")).toBeFocused();
+  await page.locator("#trail a").last().click();
+  await expect(page.locator("#packet-detail .record-header")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+});
+
+test("a name from outside stays one bounded line: the title, the trail, the tiles and the table keep their width", async ({ page }) => {
+  const hostile = "\u202E" + "W".repeat(300);
+  await mockMesh(page);
+  await page.route(ONE, async (route) => {
+    const body = packetDetails().find((d) => d.packet.hash === "00000000000000a2")!;
+    const rename = <T extends { name: string }>(n: T) => ({ ...n, name: hostile });
+    return json(route, { ...body, packet: { ...body.packet, sender: rename(body.packet.sender!) }, copies: body.copies.slice(0, 1).map((c) => ({ ...c, radio: rename(c.radio), path: c.path.map((h) => (h.node ? { ...h, node: rename(h.node) } : h)) })), notHeard: body.notHeard.map(rename), unknown: [] });
+  });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/mesh/packets/?packet=00000000000000a2"); await ready(page);
+    const detail = page.locator("#packet-detail");
+    await expect(detail.locator(".packet-gateways tbody tr")).toHaveCount(2, { timeout: 30000 });
+    const title = (await detail.locator(".record-header__title").textContent()) ?? "";
+    expect([...title].length, "the title is bounded").toBeLessThanOrEqual(100);
+    expect(title).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
+    expect([...((await page.locator("#trail").textContent()) ?? "")].length).toBeLessThanOrEqual(90);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `no sideways scroll at ${width}`).toBe(0);
+    const pane = (await detail.boundingBox())!.width;
+    for (const part of [".packet-facts .stat", ".packet-gateways", ".packet-path"]) for (const box of await detail.locator(part).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))) expect(box, `${part} at ${width}`).toBeLessThanOrEqual(pane + 1);
+    expect(await detail.locator(".packet-gateways").evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth), `the table does not scroll in its box at ${width}`).toBeLessThanOrEqual(1);
+  }
+});
+
+test("only the newest copies were read: no gateway is said to have none, and many gateways are a select", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockMesh(page);
+  const body = packetDetails().find((d) => d.packet.hash === "00000000000000a2")!;
+  const many = Array.from({ length: 12 }, (_, i) => ({ ...body.copies[i % 2], radio: { ...body.copies[0].radio, id: "meshcore:" + (0x20 + i).toString(16).repeat(32), name: `TEST Gateway ${i + 1}` } }));
+  let answer: unknown = { ...body, packet: { ...body.packet, copiesCapped: true } };
+  await page.route(ONE, (route) => json(route, answer));
+  await page.goto("/mesh/packets/?packet=00000000000000a2"); await ready(page);
+  const detail = page.locator("#packet-detail"), reached = detail.locator(".packet-facts .stat").last();
+  await expect(reached.locator(".stat__value")).toHaveText("2 gateways", { timeout: 30000 });
+  await expect(reached.locator(".badge")).toHaveText(["Newest copies only"]);
+  await expect(detail.locator(".packet-gateways tbody tr").last().locator(".packet-status")).toHaveText("No copy listed");
+  await expect(detail.locator(".packet-facts, .packet-gateways").first()).not.toContainText(/of 3/);
+  await expect(detail.locator(".packet-gateways")).not.toContainText(/No copy$/m);
+  // Twelve gateways with a copy: the choice of path is one control, not a wall of buttons.
+  answer = { ...body, copies: many, notHeard: [], unknown: [] };
+  await page.goto("/mesh/packets/?packet=00000000000000a2"); await ready(page);
+  await expect(detail.locator(".packet-gateways tbody tr")).toHaveCount(12, { timeout: 30000 });
+  await expect(detail.locator(".packet-switch .segmented__option")).toHaveCount(0);
+  expect((await detail.locator(".packet-switch").boundingBox())!.height).toBeLessThanOrEqual(64);
+  await detail.locator("#packet-path-gateway").click();
+  await page.getByRole("option", { name: "TEST Gateway 2", exact: true }).click();
+  await expect(detail.locator(".packet-path .ds-timeline__item").last()).toContainText("TEST Gateway 2");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
 
 test("a record that cannot be read or is behind concludes nothing", async ({ page }) => {
   await page.route(LIST, (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
   await page.goto("/mesh/packets/"); await ready(page);
   await expect(page.locator("#packet-count")).toHaveText("The packet record could not be read.");
-  await expect(page.locator(".browser-results")).toContainText("Nothing here says what was or was not heard.");
+  expect((await page.locator(".browser-results").innerText()).match(/could not be read/g)?.length).toBe(1);
+  await expect(page.locator(".browser-results").getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(page.locator(".packets-stats")).toContainText("Not known: the packet record could not be read");
   await expect(page.locator("#content")).not.toContainText(/No packets (on record|listed)/);
   await page.unroute(LIST);
