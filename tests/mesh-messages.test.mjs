@@ -174,16 +174,16 @@ test("a name that draws nothing is no name", () => {
 test("the record's warning is about messages, and there is none while records arrive", () => {
   assert.equal(recordWarning(reporting(delivery(), now)), "");
   const behind = recordWarning(reporting(delivery({ stream: { lastReceivedAt: "2026-12-10T17:33:00Z", rolledUpThrough: "2026-12-10T17:00:00Z" } }), now));
-  assert.equal(behind, "No gateway radio has sent a record since Dec 10, 09:33 PT. Messages sent after that are not here; that does not mean the channels were quiet.");
+  assert.equal(behind, "No gateway record since Dec 10, 09:33 PT: later messages are not listed.");
   const silent = recordWarning(reporting(delivery({ stream: { lastReceivedAt: null, rolledUpThrough: null }, receivers: [] }), now));
-  assert.match(silent, /A message missing here was not recorded; that does not mean it was not sent\./);
+  assert.equal(silent, "No gateway radio is sending a record: recent messages are not listed.");
   assert.equal(recordWarning(reporting({ state: "failed" }, now)), "");
 });
 
 test("who was listening: the gateways reporting, and the ones that are not as unknown", () => {
   assert.equal(gatewayLine(reporting(delivery(), now)), "1 gateway reporting: TEST Ridge Gtwy.");
   const withQuiet = reporting(delivery({ receivers: [{ ...ridge, lastHeardHour: "2026-12-10T19:00:00Z" }, { ...harbor, lastHeardHour: "2026-12-09T08:00:00Z" }] }), now);
-  assert.equal(gatewayLine(withQuiet), "1 gateway reporting: TEST Ridge Gtwy. 1 other not reporting now: what it hears is unknown.");
+  assert.equal(gatewayLine(withQuiet), "1 gateway reporting: TEST Ridge Gtwy. 1 other not reporting.");
   assert.equal(gatewayLine(reporting({ state: "failed" }, now)), "Which gateway radios are reporting could not be read.");
   assert.match(gatewayLine(reporting(delivery({ stream: { lastReceivedAt: "2026-12-10T17:33:00Z", rolledUpThrough: "2026-12-10T17:00:00Z" } }), now)), /not known/);
 });

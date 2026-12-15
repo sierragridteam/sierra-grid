@@ -287,7 +287,7 @@ export const NO_CHANNELS = { title: "No channel is published", text: "The Grid l
 /** The gateways, in one line beside the conversation. */
 export function gatewayLine(rep: Reporting): string {
   if (rep.state === "current" && rep.radios.length)
-    return `${plural(rep.radios.length, "gateway")} reporting: ${list(rep.radios.map((r) => r.name || "a gateway without a name"))}.${rep.quiet.length ? ` ${plural(rep.quiet.length, "other")} not reporting now: what ${rep.quiet.length === 1 ? "it hears" : "they hear"} is unknown.` : ""}`;
+    return `${plural(rep.radios.length, "gateway")} reporting: ${list(rep.radios.map((r) => r.name || "a gateway without a name"))}.${rep.quiet.length ? ` ${plural(rep.quiet.length, "other")} not reporting.` : ""}`;
   return rep.line;
 }
 
@@ -298,9 +298,8 @@ export function gatewayLine(rep: Reporting): string {
 export function recordWarning(rep: Reporting, about: "messages" | "reach" = "messages"): string {
   if (!rep.warning) return "";
   if (rep.state === "behind")
-    return `${rep.warning.split(". ")[0]}. ${about === "messages" ? "Messages sent after that are not here; that does not mean the channels were quiet." : "What the gateways heard after that is not here; that does not mean they heard nothing."}`;
-  return about === "messages" ? "No gateway radio is sending what it hears, or reporting is switched off. A message missing here was not recorded; that does not mean it was not sent."
-    : "No gateway radio is sending what it hears, or reporting is switched off. A gateway with nothing here is not a gateway that hears nobody.";
+    return `${rep.warning.split(" PT:")[0]} PT: ${about === "messages" ? "later messages are not listed." : "what was heard later is not listed."}`;
+  return about === "messages" ? "No gateway radio is sending a record: recent messages are not listed." : "No gateway radio is sending a record: what they hear now is not known.";
 }
 
 /** Under the title: what is listed, and the page's one caveat. */

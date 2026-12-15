@@ -135,11 +135,11 @@ export function reporting(read: Read<Delivery>, now: number): Reporting {
   const quietText = quiet.length ? `${plural(quiet.length, "other radio")} last reported ${list(quiet.map((r) => dayAndMinute(r.lastHour)))}` : "";
   if (!Number.isFinite(last))
     return { state: "silent", radios: [], quiet, value: "None", sub: "No gateway radio has sent a record in the days the record covers", line: "No gateway radio is reporting.",
-      warning: "No gateway radio is sending what it hears, or reporting is switched off. A packet missing from this list was not recorded; that does not mean it was not sent." };
+      warning: "No gateway radio is sending a record: recent packets are not listed." };
   if (now - last > STREAM_STALE_MS)
     return { state: "behind", radios: [], quiet, value: "Not known",
       sub: `No record has arrived since ${dayAndMinute(last)}, so which radios are reporting is not known`, line: "Which gateway radios are reporting is not known.",
-      warning: `No gateway radio has sent a record since ${dayAndMinute(last)}. Packets sent after that are not in this list; that does not mean the mesh was quiet.` };
+      warning: `No gateway record since ${dayAndMinute(last)}: later packets are not listed.` };
   return { state: "current", radios, quiet, value: String(radios.length || "—"),
     sub: [radios.length ? names : "A record arrived, but no radio has a whole hour on record yet", quietText].filter(Boolean).join(" · "),
     line: radios.length ? `${plural(radios.length, "gateway radio")} reporting: ${names}.` : "A record arrived, but no radio has a whole hour on record yet.", warning: "" };

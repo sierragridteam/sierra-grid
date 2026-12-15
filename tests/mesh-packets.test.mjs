@@ -107,10 +107,10 @@ test("a record that is behind is said so, with when it stopped, and never as a q
   // The same when the hourly figures stopped too (the radio's last hour is then as new as they reach).
   const stuck = reporting(delivery({ stream: { lastReceivedAt: "2026-12-07T20:00:00Z", rolledUpThrough: "2026-12-07T20:00:00Z" }, receivers: [{ ...pinebrook, lastHeardHour: "2026-12-07T19:00:00Z" }] }), now);
   assert.deepEqual([stuck.state, stuck.value, stuck.radios.length], ["behind", "Not known", 0]);
-  assert.match(r.warning, /^No gateway radio has sent a record since Dec 10, 12:14 PT\. .*does not mean the mesh was quiet\.$/);
+  assert.equal(r.warning, "No gateway record since Dec 10, 12:14 PT: later packets are not listed.");
   const silent = reporting(delivery({ stream: { lastReceivedAt: null, rolledUpThrough: null } }), now);
   assert.deepEqual([silent.state, silent.value], ["silent", "None"]);
-  assert.match(silent.warning, /that does not mean it was not sent/);
+  assert.equal(silent.warning, "No gateway radio is sending a record: recent packets are not listed.");
 });
 
 test("which radios are reporting is unknown when it could not be read, not none", () => {

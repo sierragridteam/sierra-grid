@@ -211,7 +211,7 @@ export function heardFromView(answer: HeardFrom, places: Placed): GatewayHears[]
   });
 }
 /** Over the page when the record cannot carry a "none": no listed gateway is reporting. */
-export const NONE_REPORTING = "No gateway radio is reporting now. A gateway with nothing here is not a gateway that hears nobody.";
+export const NONE_REPORTING = "No gateway radio is reporting now: what they hear is not known.";
 
 // ---- One gateway's page ---------------------------------------------------------
 

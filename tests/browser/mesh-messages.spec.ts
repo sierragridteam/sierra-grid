@@ -88,7 +88,7 @@ test("the channel filter is in the address, and an empty channel says less when 
   const empty = page.locator(".channels-empty");
   await expect(empty).toContainText(/Nothing recorded on #fire since .+ PT\./);
   await expect(empty).toContainText("1 gateway not reporting now.");
-  await expect(page.locator("#message-gateways")).toContainText("1 other not reporting now: what it hears is unknown.");
+  await expect(page.locator("#message-gateways")).toContainText("1 other not reporting.");
   await expect(empty.getByRole("link", { name: "Show every channel" })).toBeVisible();
   // A channel the service does not publish is refused; the address is put right.
   await page.goto("/mesh/messages/?channel=%23nosuch"); await ready(page);
@@ -111,7 +111,7 @@ test("a read that failed or a record that is behind concludes nothing about any 
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { messages: (route) => json(route, messagesAnswer([])), delivery: (route) => json(route, deliveryAnswer({ lastReceivedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() })) });
   await page.goto("/mesh/messages/"); await ready(page);
-  await expect(page.locator(".messages-warning")).toContainText(/No gateway radio has sent a record since .+ PT\. Messages sent after that are not here; that does not mean the channels were quiet\./);
+  await expect(page.locator(".messages-warning")).toHaveText(/No gateway record since .+ PT: later messages are not listed\.$/);
   await expect(page.locator(".channels-empty")).toContainText(`Nothing listed on ${CHANNELS.slice(0, -1).join(", ")} and ${CHANNELS.at(-1)}.`);
   await expect(page.locator(".channels-empty")).toContainText("The gateways' record is not current.");
   await expect(page.locator(".messages-main")).not.toContainText(/Nothing (heard|recorded) on/);

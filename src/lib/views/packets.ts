@@ -19,7 +19,7 @@ import { navigate, urlState } from "@sierragridteam/design-system/lib/app";
 import { param } from "@sierragridteam/design-system/lib/url-state";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
 import { html, nothing, repeat } from "@sierragridteam/design-system/lib/template";
-import { badge, callout, closeLink, moreLink, propertyList, recordHeader, stat, timeline } from "@sierragridteam/design-system/lib/ui";
+import { badge, callout, closeLink, moreLink, propertyList, recordHeader, segmented, stat, timeline } from "@sierragridteam/design-system/lib/ui";
 import { defineSelect, type SelectProps } from "@sierragridteam/design-system/lib/select";
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
 import {
@@ -256,17 +256,21 @@ export async function mount(ctx: Context) {
   }, { signal });
 
   // ---- The trail: Mesh network / Packets heard / this packet ----
+  const narrow = matchMedia("(max-width: 1099px)");
+  narrow.addEventListener("change", () => paintTrail(store.get()), { signal });
   const paintTrail = (s: Page) => {
     const trail = $("trail"), mesh = viewFor("mesh"), here = viewFor("packets");
     const crumb = (text: string, href?: string) => { const el = document.createElement(href ? "a" : "span"); el.textContent = text; if (href) (el as HTMLAnchorElement).href = href; else el.setAttribute("aria-current", "page"); return el; };
     const gap = () => { const el = document.createElement("span"); el.setAttribute("aria-hidden", "true"); el.textContent = " / "; return el; };
     const title = !s.selected.packet ? "" : s.opened.state === "ready" ? packetTitle(s.opened.value.packet, packetMessage(s.opened.value.packet.message)?.text).title : "Packet";
-    const short = [...title].length > 40 ? `${[...title].slice(0, 40).join("").trimEnd()}…` : title;
+    // Where the open packet stands alone (a phone), its kind and title are right under the trail, so the trail ends at the list.
+    const clipped = [...title].length > 40 ? `${[...title].slice(0, 40).join("").trimEnd()}…` : title;
+    const short = narrow.matches ? "" : clipped;
     const list = crumb(here.label, title ? link({ packet: "", packetAt: "" }) : undefined);
     if (title) list.addEventListener("click", (event) => { const e = event as MouseEvent; if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); select({ packet: "", at: "" }); });
     const want = [mesh.label, here.label, short].filter(Boolean).join(" / ");
     if (trail.textContent === want && !!trail.querySelector("a + span + a") === !!title) return;
-    trail.replaceChildren(crumb(mesh.label, mesh.path), gap(), list, ...(title ? [gap(), crumb(short)] : []));
+    trail.replaceChildren(crumb(mesh.label, mesh.path), gap(), list, ...(short ? [gap(), crumb(short)] : []));
     trail.hidden = false;
   };
   store.subscribe(paintTrail, { signal });
@@ -301,11 +305,11 @@ export async function mount(ctx: Context) {
         ${stat({ label: "Reached", value: reach.value, sub: html`${reach.sub} ${reach.chips.map(chip)}` })}
       </div>
 
-      ${path ? block(heard.length > 1 ? `Path to ${shown!.radio.name}` : "Path", html`<div class="packet-path" data-path=${path.text}>${timeline({ label: `Path: ${path.text}`, items: path.steps.map((x) => ({
+      ${path ? block("Path", html`${heard.length > 1 ? html`<div class="reach-switch packet-switch">${segmented({ name: "packet-path-gateway", label: "Path to", options: heard.map((c) => ({ value: c.radio.id, label: c.radio.name || "A gateway without a name" })), value: shown!.radio.id, onChange: (value) => store.set({ pathOf: value }) })}</div>` : nothing}<div class="packet-path" data-path=${path.text}>${timeline({ label: `Path: ${path.text}`, items: path.steps.map((x) => ({
         time: x.role === "sender" ? "Sent" : x.role === "receiver" ? "Heard" : String(x.n), label: stepLabel(x), state: x.role === "receiver" ? "now" as const : "past" as const })) })}</div>`, "packet-path") : nothing}
 
       ${block("Gateways", html`<div class="table-scroll"><table class="table table--cards table--fields packet-gateways">
-        <thead><tr><th scope="col">Gateway</th><th scope="col">Status</th><th scope="col">Hops</th><th scope="col">Heard (PT)</th><th scope="col">SNR · RSSI</th><th scope="col">Last hop</th>${heard.length > 1 ? html`<th scope="col"><span class="sr-only">Path</span></th>` : nothing}</tr></thead>
+        <thead><tr><th scope="col">Gateway</th><th scope="col">Status</th><th scope="col">Hops</th><th scope="col">Heard (PT)</th><th scope="col">SNR · RSSI</th><th scope="col">Last hop</th></tr></thead>
         <tbody>${rows.map((r) => html`<tr>
           <th scope="row">${node(r.id, r.name)}</th>
           <td data-label="Status"><span class="packet-status">${badge(r.status, { tone: r.tone, dot: r.state === "heard" })}${chip(r.copies)}</span></td>
@@ -313,7 +317,6 @@ export async function mount(ctx: Context) {
           <td data-label="Heard (PT)">${r.heard || "—"}</td>
           <td data-label="SNR · RSSI">${r.signal || "—"}</td>
           <td data-label="Last hop">${r.lastHop ? html`${r.lastHop.id ? node(r.lastHop.id, r.lastHop.label) : html`<code>${r.lastHop.label}</code>`} ${chip(r.lastHop.chip)}` : "—"}</td>
-          ${heard.length > 1 ? html`<td data-label="Path">${r.state === "heard" ? html`<button type="button" class="btn btn--outline btn--sm packet-show" aria-pressed=${r.id === shown?.radio.id ? "true" : "false"} @click=${() => store.set({ pathOf: r.id })}>${r.id === shown?.radio.id ? "Shown" : "Show"}<span class="sr-only"> the path to ${r.name}</span></button>` : "—"}</td>` : nothing}
         </tr>`)}</tbody></table></div>`, "packet-gateways")}
 
       <details class="report-older packet-details"><summary>Packet details</summary>

@@ -241,7 +241,9 @@ system parts:
 1. `recordHeader`: the kind as a tag, and a title (`packetTitle`): a message's
    text (at most `TITLE_MAX` characters, the whole text then in the folded
    details), "Announcement from …", "Radio check from …", or the kind. The
-   trail names it after the list (`paintTrail`; `page.ts` announces each time
+   trail names it after the list, where list and packet are side by side
+   (`paintTrail`; on a narrow screen the list's header is kept for screen
+   readers only and the trail ends at the list; `page.ts` announces each time
    it rewrites the trail with a `grid:trail` event, so the crumb survives).
 2. One row of `stat` tiles: channel and name ("Unverified") for a message,
    first heard, and "Reached" (`packetReach`): the gateway when one was
@@ -250,7 +252,7 @@ system parts:
    gateway. The same in one line is the list's accessible name.
 4. "Gateways", a table with a row per gateway (`gatewayRows`): status (Heard,
    Heard late, No copy, Not listening), hops, time, signal, last hop. With two
-   or more copies a row's button shows that gateway's path in (3).
+   or more copies a switch above the path chooses whose path (3) shows.
 5. Folded "Packet details" (id, kind, how sent, longest path, every hop
    recorded, the JSON) and folded "About this data".
 

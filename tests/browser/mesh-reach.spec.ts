@@ -156,13 +156,13 @@ test("a gateway the Mesh page lists is named here too, and one with no record is
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { heardFrom: (route) => json(route, { ...heardFromAnswer(), radios: [] }), delivery: (route) => json(route, deliveryAnswer({ lastReceivedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() })) });
   await page.goto(of(ridge)); await ready(page);
-  await expect(page.locator(".reach-warning")).toContainText(/No gateway radio has sent a record since .+ PT\. What the gateways heard after that is not here; that does not mean they heard nothing\./);
+  await expect(page.locator(".reach-warning")).toHaveText(/No gateway record since .+ PT: what was heard later is not listed\.$/);
   await expect(page.locator("#reach-statement")).toHaveText(/^Not known\s*The gateways' record is not current\.$/);
   // Every listed gateway is quiet while the record is current: a warning, and the list of gateways claims nothing.
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { heardFrom: (route) => json(route, { ...heardFromAnswer(), radios: [] }), delivery: (route) => json(route, deliveryAnswer({ reporting: [], quiet: [ridge, harbor] })) });
   await page.goto("/mesh/reach/"); await ready(page);
-  await expect(page.locator(".reach-warning")).toContainText("No gateway radio is reporting now. A gateway with nothing here is not a gateway that hears nobody.");
+  await expect(page.locator(".reach-warning")).toContainText("No gateway radio is reporting now: what they hear is not known.");
   await expect(page.locator("#reach-choices li")).toHaveText([/TEST Ridge Gtwy\s*Not reporting since/, /TEST Harbor Gtwy\s*Not reporting since/]);
 });
 

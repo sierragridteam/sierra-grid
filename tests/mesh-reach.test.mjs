@@ -269,7 +269,7 @@ test("a position that could not be read is said as that, never as a node that sh
 });
 
 test("the warning when no gateway is reporting", () => {
-  assert.match(NONE_REPORTING, /not a gateway that hears nobody/);
+  assert.equal(NONE_REPORTING, "No gateway radio is reporting now: what they hear is not known.");
 });
 
 test("a row is a node's only when its prefix could name one: the page refuses a one-byte or shared prefix even when a node is given", () => {
