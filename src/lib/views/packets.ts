@@ -15,6 +15,7 @@ import { packetMessage, CUT_NOTE, nameText } from "../mesh-messages";
 import { navigate, urlState } from "@sierragridteam/design-system/lib/app";
 import { param } from "@sierragridteam/design-system/lib/url-state";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
+import { autoLoad, isShown } from "../auto-load";
 import { html, nothing, repeat } from "@sierragridteam/design-system/lib/template";
 import { badge, callout, closeLink, moreLink, propertyList, recordHeader, stat } from "@sierragridteam/design-system/lib/ui";
 import { defineSelect, type SelectProps } from "@sierragridteam/design-system/lib/select";
@@ -44,7 +45,7 @@ const selectionSchema = { packet: param.string(""), at: param.string("") };
 type Selection = { packet: string; at: string };
 type Opened = { state: "none" } | { state: "loading" } | { state: "ready"; value: PacketDetail } | { state: "failed"; error: unknown };
 type Page = {
-  packets: Packet[]; next: string; from: string | null; stalled: boolean; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
+  packets: Packet[]; next: string; from: string | null; stalled: boolean; paused: boolean; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
   delivery: Read<Delivery>; recentFrom: number; selected: Selection; opened: Opened; readAt: number; refreshing: boolean;
 };
 
@@ -53,7 +54,7 @@ export async function mount(ctx: Context) {
   const { state, client, $, signal } = ctx;
   const kind = (state.packetKind || "") as PacketKind | "";
   const store = createStore<Page>({
-    packets: [], next: "", from: null, stalled: false, loading: true, failed: false, loadingMore: false, pageError: "",
+    packets: [], next: "", from: null, stalled: false, paused: false, loading: true, failed: false, loadingMore: false, pageError: "",
     delivery: { state: "loading" }, recentFrom: NaN, selected: { packet: state.packet || "", at: state.packetAt || "" }, opened: { state: "none" }, readAt: 0, refreshing: false,
   });
   const link = (patch: Partial<UrlState>) => stateUrl({ ...state, ...patch });
@@ -94,12 +95,16 @@ export async function mount(ctx: Context) {
     }
   }
   const newestFirst = (a: Packet, b: Packet) => Date.parse(b.firstHeardAt) - Date.parse(a.firstHeardAt) || a.hash.localeCompare(b.hash);
+  const auto = autoLoad();
+  addEventListener("scroll", () => { if (auto.scrolled()) store.set({ paused: false }); }, { capture: true, passive: true, signal });
   async function loadMore(manual: boolean) {
     const now = store.get();
     // A step that found nothing is not repeated by scrolling: only a click goes further back.
     if (now.loadingMore || !next || (now.stalled && !manual)) return;
+    // Nor is anything read by itself while the list is not shown (a phone with a packet open), or past the bound.
+    if (!auto.take(manual, isShown(ctx.root.querySelector(".browser-results")))) return;
     const mine = list;
-    store.set({ loadingMore: true, pageError: "" });
+    store.set({ loadingMore: true, pageError: "", paused: auto.spent });
     try {
       const page = await readPage(next);
       if (signal.aborted || mine !== list) return;
@@ -234,7 +239,7 @@ export async function mount(ctx: Context) {
           ${!s.loading && (s.packets.length || s.next) ? html`<sierra-load-more class="browser-pagination" .props=${{
             hasMore: !!s.next, loading: s.loadingMore, error: s.pageError || undefined,
             // After a step that found nothing, nothing more is read until the reader asks.
-            auto: !s.stalled, label: s.stalled ? "Keep looking further back" : "Load older packets", endLabel: listEnd(listState),
+            auto: !s.stalled && !s.paused, label: s.stalled ? "Keep looking further back" : "Load older packets", endLabel: listEnd(listState),
           } satisfies LoadMoreProps} @load-more=${(event: Event) => void loadMore(!!(event as CustomEvent<{ manual?: boolean }>).detail?.manual)}></sierra-load-more>` : nothing}
         </section>
         <section id="packet-detail" class="browser-selection packet-detail" aria-label=${open ? "Selected packet" : "How to read a packet"}>

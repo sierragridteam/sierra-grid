@@ -12,6 +12,7 @@ import { changeView, stateUrl, type State as UrlState } from "../state";
 import { fmt } from "../render";
 import { navigate } from "@sierragridteam/design-system/lib/app";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
+import { autoLoad, isShown } from "../auto-load";
 import { html, nothing, repeat } from "@sierragridteam/design-system/lib/template";
 import { badge, callout, card, moreLink, segmented } from "@sierragridteam/design-system/lib/ui";
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
@@ -27,7 +28,7 @@ const EMPTY_PAGES = 5;
 /** The whole kept record is asked for (the service moves `from` up to where the record starts and names it in its answer). */
 const WINDOW_DAYS = 8;
 type Page = {
-  messages: Message[]; channels: string[] | null; next: string; from: string | null; stalled: boolean; stuck: boolean; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
+  messages: Message[]; channels: string[] | null; next: string; from: string | null; stalled: boolean; paused: boolean; stuck: boolean; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
   delivery: Read<Delivery>; readAt: number; refreshing: boolean;
 };
 
@@ -35,7 +36,7 @@ export async function mount(ctx: Context) {
   defineLoadMore();
   const { state, client, $, signal } = ctx;
   const channel = state.channel || "";
-  const store = createStore<Page>({ messages: [], channels: null, next: "", from: null, stalled: false, stuck: false, loading: true, failed: false, loadingMore: false, pageError: "", delivery: { state: "loading" }, readAt: 0, refreshing: false });
+  const store = createStore<Page>({ messages: [], channels: null, next: "", from: null, stalled: false, paused: false, stuck: false, loading: true, failed: false, loadingMore: false, pageError: "", delivery: { state: "loading" }, readAt: 0, refreshing: false });
   const link = (patch: Partial<UrlState>) => stateUrl({ ...state, ...patch });
   const packetUrl = (m: { hash: string; at: string }) => stateUrl({ ...changeView(state, "packets"), packet: m.hash, packetAt: m.at, timeExplicit: false });
 
@@ -66,11 +67,15 @@ export async function mount(ctx: Context) {
       store.set({ messages: fresh, channels: page.channels, next, from: page.from, stalled: !fresh.length && !!next, stuck: false, loadingMore: false, pageError: "", readAt: Date.now() });
     }
   }
+  // No more than a few pages in a row are read without the reader scrolling or asking (`auto-load.ts`).
+  const auto = autoLoad();
+  addEventListener("scroll", () => { if (auto.scrolled()) store.set({ paused: false }); }, { capture: true, passive: true, signal });
   async function loadMore(manual: boolean) {
     const now = store.get();
     if (now.loadingMore || !next || (now.stalled && !manual)) return;
+    if (!auto.take(manual, isShown(ctx.root.querySelector(".messages-main")))) return;
     const mine = list, asked = next;
-    store.set({ loadingMore: true, pageError: "" });
+    store.set({ loadingMore: true, pageError: "", paused: auto.spent });
     try {
       const page = await readPage(asked);
       if (signal.aborted || mine !== list) return;
@@ -121,7 +126,7 @@ export async function mount(ctx: Context) {
           ${s.stuck ? html`<p class="meta messages-stuck" role="status">${STUCK}</p>` : nothing}
           ${!s.loading && (s.messages.length || s.next) ? html`<sierra-load-more class="browser-pagination" .props=${{
             hasMore: !!s.next, loading: s.loadingMore, error: s.pageError || undefined,
-            auto: !s.stalled, label: s.stalled ? "Keep looking further back" : "Load older messages", endLabel: s.stuck ? "" : listEnd(listState),
+            auto: !s.stalled && !s.paused, label: s.stalled ? "Keep looking further back" : "Load older messages", endLabel: s.stuck ? "" : listEnd(listState),
           } satisfies LoadMoreProps} @load-more=${(event: Event) => void loadMore(!!(event as CustomEvent<{ manual?: boolean }>).detail?.manual)}></sierra-load-more>` : nothing}
         </section>
         <aside class="messages-aside" aria-label="About these messages">
