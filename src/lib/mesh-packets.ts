@@ -74,7 +74,7 @@ const dated = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, month
 export const packetClock = (at: string | number) => (Number.isFinite(+new Date(at)) ? clock.format(new Date(at)) : "time not recorded");
 /** The day a packet was heard, as a heading in the list: "Thu, Dec 10". */
 export const packetDay = (at: string | number) => (Number.isFinite(+new Date(at)) ? dayOf.format(new Date(at)) : "Day not recorded");
-const dayAndMinute = (t: number) => `${dated.format(t)} PT`;
+export const dayAndMinute = (t: number) => `${dated.format(t)} PT`;
 
 /** How many repeaters a packet came through, in words. `null` is a packet that was not flooded: it has no hops to count. */
 export function hopsText(hops: number | null): string {

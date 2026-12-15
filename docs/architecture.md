@@ -165,10 +165,14 @@ and those that cannot be spoken for.
 gateway a page, named by its key in `?gateway=` (`state.gateway`): its map,
 the repeaters it heard directly, and the prefixes that name no node (the first
 four, the rest folded). Without a gateway the page is the list of gateways
-(`gatewayChoices`); with more than one, a segmented control switches between
-them, as the channel filter does on Messages. One read, `/mesh/heard-from`,
-plus the delivery record and, for the map, the centroids of the mesh events
-list read without shapes. One sentence of caveat sits under the title
+(`gatewayChoices`); with up to five (`SWITCH_MAX`), a segmented control
+switches between them, as the channel filter does on Messages, and with more a
+link leads to the list. Three reads: `/mesh/heard-from`, the delivery record,
+and the mesh events list without shapes, read as the Mesh page reads it. That
+list is both the gateways the monitors read (`mesh-monitors.ts` `radios`), so
+this page names every gateway the Mesh page lists, and where the nodes are.
+A key in `?gateway=` that no list names is not called a gateway: once all
+three are read, a node goes to its report and anything else to the list. One sentence of caveat sits under the title
 (`GATEWAY_LEAD`); the rest is the "How to read this" block (`HOW_TO_READ`).
 
 Which gateways hear a node's announcements is about a node, so it is in the
@@ -188,10 +192,13 @@ that report. `/mesh/advert-reach` is not read by any page.
   whose report was read and has none, and otherwise that the positions could
   not be read, that the list was cut short, or that the node has no report.
 - **No record is not zero.** A gateway that is not in the answer gets a
-  statement, never a count (`gatewayPage`): it recorded nothing nameable, or
-  it is not reporting and what it hears is unknown, or nothing is concluded
-  because the record is behind or unread (`zeroUnknown`). A key nobody lists
-  gets no invented name.
+  statement, never a count (`gatewayPage`): "Recorded nothing in these hours"
+  when it is reporting; "Not known", by name and with the hour it last
+  reported if the record has one, when it is not; and nothing concluded when
+  the record is behind or unread. An empty list of gateways says "none is
+  listed" only when every read came back (`noGatewaysText`).
+- **Positions are spoken of once read.** No badge, no "not drawn" and no line
+  under the map until the events list has answered.
 - **One way.** What a gateway received, nothing about what it reaches: in the
   lead, and for a node's block in `HEARD_BY_NOTE`.
 - **Absent is not none.** A node nobody recorded is "not proof it is out of

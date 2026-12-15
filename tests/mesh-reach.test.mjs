@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ABOUT, GATEWAY_LEAD, HEARD_BY_NOTE, HOW_TO_READ, NONE_REPORTING, PREFIXES_SHOWN, RETRY_DEFAULT_S, RETRY_MAX_S, RETRY_MIN_S, RETRY_TRIES, absentGateways, answerWords, drawnText,
-  gatewayChoices, gatewayPage, heardFromView, hopsRange, mapFeatures, namesNode, nodeKey, placeIndex, reachOfView, readWithRetry, retryDelayMs, signalText, unplaced, windowText, zeroUnknown,
+  ABOUT, GATEWAY_LEAD, HEARD_BY_NOTE, HOW_TO_READ, NONE_REPORTING, PREFIXES_SHOWN, RETRY_DEFAULT_S, RETRY_MAX_S, RETRY_MIN_S, RETRY_TRIES, answerWords, drawnText,
+  GATEWAY_TITLE, NOT_IDENTIFIED, SWITCH_MAX, gatewayChoices, gatewayPage, heardFromView, noGatewaysText, hopsRange, mapFeatures, namesNode, nodeKey, placeIndex, reachOfView, readWithRetry, retryDelayMs, signalText, unplaced, windowText,
 } from "../src/lib/mesh-reach.ts";
 
 // Every name, key and position here is invented.
@@ -152,61 +152,65 @@ test("one gateway's map: the gateway, each named node with a position and a line
   assert.equal(nowhere[0].nodes.length, 1);
 });
 
-test("the list of gateways: what each hears in a line, and an absent one is never 'hears nobody'", () => {
-  const view = heardFromView(heardFrom([radio(ridge, [row({ node: alder }), row({ prefix: "b2b2", node: birch }), row({ prefix: "e1", candidates: 4 })])]), places);
-  const summit = { id: id("0c"), name: "TEST Summit Gtwy" };
-  const choices = gatewayChoices(view, [ridge, harbor, summit], [ridge.id, harbor.id]);
-  assert.deepEqual(choices.map((c) => [c.key, c.name, c.known]), [["0a".repeat(32), "TEST Ridge Gtwy", true], ["0b".repeat(32), "TEST Harbor Gtwy", false], ["0c".repeat(32), "TEST Summit Gtwy", false]]);
-  assert.equal(choices[0].line, "2 repeaters heard directly · 1 prefix that names no single node");
-  assert.match(choices[1].line, /^Recorded nothing .+ That is not “hears nobody”\.$/);
-  assert.equal(choices[2].line, "Not reporting, so what it hears is unknown. That is not “hears nobody”.");
-  // With the delivery record unread, an absent gateway is not listed at all, and nothing is said of it.
-  assert.deepEqual(gatewayChoices(view, [], undefined).map((c) => c.name), ["TEST Ridge Gtwy"]);
-  assert.match(ABOUT, /^Choose a gateway radio/);
+test("the list of gateways: everyone the Mesh page lists is named, and an absent one is never 'hears nobody'", () => {
+  const view = heardFromView(heardFrom([radio(ridge, [row({ node: alder }), row({ prefix: "e1", candidates: 4, node: null })])]), places);
+  const summit = { id: id("0c"), name: "TEST Summit Gtwy" }, peak = { key: "0D".repeat(32), name: "TEST Peak Gtwy" };
+  const record = { state: "ready", receivers: [ridge, harbor, { ...summit, lastHeardHour: "2026-11-07T08:00:00Z" }], reportingIds: [ridge.id, harbor.id] };
+  const choices = gatewayChoices(view, [peak, { key: "0a".repeat(32), name: "TEST Ridge Gtwy" }], record);
+  // In the answer, then the monitors' list (the Mesh page's), then the gateways' record; nobody twice.
+  assert.deepEqual(choices.map((c) => [c.name, c.kind]), [["TEST Ridge Gtwy", "heard"], ["TEST Peak Gtwy", "silent"], ["TEST Harbor Gtwy", "nothing"], ["TEST Summit Gtwy", "silent"]]);
+  assert.equal(choices[0].line, "1 repeater heard directly · 1 prefix that names no single node");
+  assert.equal(choices[1].key, "0d".repeat(32));
+  // Monitored, and not in the gateways' record at all: named, and unknown.
+  assert.equal(choices[1].line, "TEST Peak Gtwy has not reported what it hears: it is not in the gateways' record. What it hears is unknown, not nothing.");
+  assert.match(choices[2].line, /^Reporting, and recorded nothing .+ That is not “hears nobody”\.$/);
+  // Not reporting now, with the hour it last did.
+  assert.match(choices[3].line, /^TEST Summit Gtwy has not reported what it hears since .+ PT\. What it hears now is unknown, not nothing\.$/);
+  // The record is not current, or was not read: nobody is said to be reporting or not.
+  assert.match(gatewayChoices(view, [peak], { ...record, reportingIds: undefined })[1].line, /The gateways' record is not current, so nothing is concluded\.$/);
+  assert.match(gatewayChoices(view, [peak], { state: "failed", receivers: [] })[1].line, /Whether it is reporting could not be read, so nothing is concluded\.$/);
+  // A read under way: a name and no claim. So too before the answer is read.
+  assert.deepEqual(gatewayChoices(view, [peak], { state: "loading", receivers: [] })[1], { key: "0d".repeat(32), name: "TEST Peak Gtwy", kind: "unknown", line: "" });
+  assert.deepEqual(gatewayChoices(undefined, [peak], record).map((c) => [c.name, c.line]), [["TEST Peak Gtwy", ""], ["TEST Ridge Gtwy", ""], ["TEST Harbor Gtwy", ""], ["TEST Summit Gtwy", ""]]);
+  for (const c of choices) assert.doesNotMatch(c.line, /\b0 (repeaters|packets)\b/);
 });
 
-test("one gateway's page: its record, or a plain statement that is unknown and never a zero", () => {
+test("one gateway's page: its record, a real 'recorded nothing', or unknown; a key that is no gateway gets no page", () => {
   const view = heardFromView(heardFrom([radio(ridge, [row({ node: alder })])]), places);
   const summit = { id: id("0c"), name: "TEST Summit Gtwy" };
-  const on = { state: "current", reporting: 2 };
-  const choices = gatewayChoices(view, [ridge, harbor, summit], [ridge.id, harbor.id]);
-  const mine = gatewayPage("0a".repeat(32), view, choices, on);
-  assert.deepEqual([mine.title, mine.name, !!mine.hears, mine.statement], ["What TEST Ridge Gtwy hears", "TEST Ridge Gtwy", true, undefined]);
-  // Listed and reporting, with nothing in the answer: what was recorded, not "hears nobody".
-  const quietOne = gatewayPage("0b".repeat(32), view, choices, on);
-  assert.deepEqual([quietOne.title, quietOne.hears], ["What TEST Harbor Gtwy hears", undefined]);
-  assert.match(quietOne.statement.text, /^Recorded nothing it could name a last repeater for in these hours\. That is not “hears nobody”\.$/);
-  // Listed and not reporting: unknown.
-  assert.match(gatewayPage("0c".repeat(32), view, choices, on).statement.text, /^Not reporting, so what it hears is unknown/);
-  // The record is behind or unread: nothing is concluded, whatever the list says.
-  for (const state of ["behind", "silent", "unknown"]) {
-    const unknown = gatewayPage("0b".repeat(32), view, gatewayChoices(view, [ridge, harbor], undefined), { state, reporting: 0 });
-    assert.equal(unknown.statement.title, "Not known");
-    assert.match(unknown.statement.text, /Nothing is concluded: /, state);
-  }
-  // A key nobody lists: no name is made up, and it is still not "hears nobody".
-  const stranger = gatewayPage("ff".repeat(32), view, choices, on);
-  assert.deepEqual([stranger.title, stranger.name, stranger.statement.title], ["What this gateway hears", "", "No record for this gateway"]);
-  assert.match(stranger.statement.text, /That is not “hears nobody”\.$/);
-  assert.match(gatewayPage("ff".repeat(32), [], [], { state: "unknown", reporting: 0 }).statement.text, /whether any gateway is reporting could not be read/);
-  assert.doesNotMatch(JSON.stringify([quietOne, stranger]), /"0"|hears nothing/);
-  // The caveats: one sentence above the fold, the rest in one short block.
-  assert.equal(GATEWAY_LEAD.split(". ").length, 1);
-  assert.deepEqual(HOW_TO_READ.map((k) => k.term), ["One way", "Names are inferred", "Lines", "Missing"]);
-  assert.match(HOW_TO_READ[1].text, /a one-byte prefix, or one several nodes share, is listed and never drawn/);
-  assert.equal(PREFIXES_SHOWN, 4);
+  const record = { state: "ready", receivers: [ridge, harbor, summit], reportingIds: [ridge.id, harbor.id] };
+  const choices = gatewayChoices(view, [], record);
+  const mine = gatewayPage("0a".repeat(32), view, choices);
+  assert.equal(mine.title, "What TEST Ridge Gtwy hears");
+  assert.equal(mine.hears.nodes.length, 1); assert.equal(mine.statement, undefined);
+  // Reporting, with nothing in the answer: that is what was recorded, and it is headed so.
+  const nothing = gatewayPage("0b".repeat(32), view, choices);
+  assert.equal(nothing.title, "What TEST Harbor Gtwy hears");
+  assert.equal(nothing.statement.title, "Recorded nothing in these hours");
+  // Not reporting: unknown, by name.
+  const silent = gatewayPage("0c".repeat(32), view, choices);
+  assert.equal(silent.statement.title, "Not known");
+  assert.match(silent.statement.text, /^TEST Summit Gtwy has not reported what it hears/);
+  // The record is not current: the same gateway is not said to have recorded nothing.
+  const stale = gatewayPage("0b".repeat(32), view, gatewayChoices(view, [], { ...record, reportingIds: undefined }));
+  assert.equal(stale.statement.title, "Not known");
+  // While the answer is read: the name, and no statement.
+  assert.deepEqual(gatewayPage("0b".repeat(32), [], gatewayChoices(undefined, [], record)), { key: "0b".repeat(32), name: "TEST Harbor Gtwy", title: "What TEST Harbor Gtwy hears" });
+  // A key no list names is not called a gateway.
+  assert.equal(gatewayPage("ff".repeat(32), view, choices), undefined);
+  assert.doesNotMatch(GATEWAY_TITLE + NOT_IDENTIFIED.text, /this gateway/i);
 });
 
-test("gateways that are not in the answer: recorded nothing, or unknown, never 'hears nobody'", () => {
-  const view = heardFromView(heardFrom([radio(ridge, [row({ node: alder })])]), places);
-  const listed = [ridge, harbor, { id: id("0c"), name: "TEST Summit Gtwy" }];
-  const absent = absentGateways(view, listed, [ridge.id, harbor.id]);
-  assert.deepEqual(absent.map((a) => a.name), ["TEST Harbor Gtwy", "TEST Summit Gtwy"]);
-  assert.match(absent[0].text, /^Recorded nothing .+ That is not “hears nobody”\.$/);
-  assert.equal(absent[1].text, "Not reporting, so what it hears is unknown. That is not “hears nobody”.");
-  // When which gateways are reporting is itself not known, neither is said.
-  assert.equal(absentGateways(view, listed, undefined)[0].text, "Not in this answer. Whether it was listening is not known.");
-  assert.deepEqual(absentGateways(view, [ridge], [ridge.id]), []);
+test("an empty list of gateways concludes only from reads that came back", () => {
+  assert.equal(noGatewaysText({ record: "loading", monitors: "read", current: true }), "");
+  assert.equal(noGatewaysText({ record: "ready", monitors: "loading", current: true }), "");
+  assert.equal(noGatewaysText({ record: "failed", monitors: "read", current: true }), "No gateway is in the answer for these hours, and the gateways' record could not be read. Nothing is concluded from that.");
+  assert.equal(noGatewaysText({ record: "ready", monitors: "failed", current: true }), "No gateway is in the answer for these hours, and the list of radios could not be read. Nothing is concluded from that.");
+  assert.match(noGatewaysText({ record: "ready", monitors: "partial", current: true }), /the list of radios could not be read to its end\. Nothing is concluded/);
+  assert.match(noGatewaysText({ record: "failed", monitors: "failed", current: false }), /the gateways' record and the list of radios could not be read\. Nothing is concluded/);
+  assert.equal(noGatewaysText({ record: "ready", monitors: "read", current: false }), "No gateway is in the answer for these hours. Nothing is concluded from that.");
+  assert.match(noGatewaysText({ record: "ready", monitors: "read", current: true }), /and none is listed\. That is what was recorded, not “hears nobody”\.$/);
+  assert.equal(SWITCH_MAX, 5);
 });
 
 test("hops: not recorded is not zero, and zero is heard directly", () => {
@@ -264,11 +268,7 @@ test("a position that could not be read is said as that, never as a node that sh
   assert.match(drawnText(heardFromView(answer, places)[0], places), /^1 line drawn/);
 });
 
-test("nothing recorded means something only while a gateway is reporting", () => {
-  for (const [state, reporting] of [["unknown", 0], ["behind", 0], ["silent", 0], ["loading", 0], ["current", 0]]) assert.notEqual(zeroUnknown({ state, reporting }), "", state);
-  assert.equal(zeroUnknown({ state: "current", reporting: 1 }), "");
-  assert.match(zeroUnknown({ state: "current", reporting: 0 }), /^no gateway is reporting now\. That is not “none heard”\.$/);
-  assert.match(zeroUnknown({ state: "unknown", reporting: 0 }), /whether any gateway is reporting could not be read/);
+test("the warning when no gateway is reporting", () => {
   assert.match(NONE_REPORTING, /not a gateway that hears nobody/);
 });
 
@@ -294,6 +294,6 @@ test("a node's or gateway's name is a stranger's text too: one line, cut, withou
   assert.deepEqual(view[0].nodes.map((n) => n.name).sort(), ["Node d6d6d6d6", "W".repeat(64) + " [cut]", "rtpR tseT"].sort());
   assert.equal(reachOfView({ ...win, node: long, adverts: 1, advertsCapped: false, radiosAsked: 1, radios: [] }).name, "W".repeat(64) + " [cut]");
   assert.equal(reachOfView({ ...win, node: flipped, adverts: 1, advertsCapped: false, radiosAsked: 1, radios: [] }).name, "rtpR tseT");
-  assert.equal(gatewayChoices(view, [], undefined)[0].name, "M".repeat(64) + " [cut]");
-  assert.equal(absentGateways([], [blank], undefined)[0].name, "A gateway without a name");
+  assert.equal(gatewayChoices(view, [], { state: "ready", receivers: [] })[0].name, "M".repeat(64) + " [cut]");
+  assert.equal(gatewayChoices([], [], { state: "ready", receivers: [blank] })[0].name, "A gateway without a name");
 });

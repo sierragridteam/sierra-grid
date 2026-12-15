@@ -52,7 +52,13 @@
 }
 
 /* What a gateway hears: the map of one gateway with its list beside it, or the list of gateways to choose from. */
-.reach-switch { margin-bottom: var(--space-4); max-width: 100%; }
+.reach-switch { margin: 0 0 var(--space-4); min-width: 0; max-width: 100%; overflow: hidden; }
+/* A gateway's name is typed by its owner: each choice is a full-height target, wraps to the next row, and a long name is cut. */
+.reach-switch .segmented { display: block; max-width: 100%; overflow: visible; }
+.reach-switch .segmented fieldset { display: flex; flex-wrap: wrap; width: auto; min-width: 0; max-width: 100%; }
+.reach-switch .segmented__option { flex: 0 1 auto; min-width: 44px; min-height: 44px; max-width: min(100%, 18rem); }
+.reach-switch .segmented__option > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reach-switch--link .link-more { display: inline-flex; align-items: center; min-height: 44px; }
 .reach-window { margin: 0; }
 .reach-layout { align-items: start; gap: var(--space-5); margin-bottom: var(--space-5); overflow-wrap: anywhere; }
 .reach-map-section { display: grid; gap: var(--space-2); min-width: 0; }

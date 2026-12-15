@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { alder, birch, broken, busy, cedar, deliveryAnswer, dogwood, eventsAnswer, expired, harbor, heardFromAnswer, json, keyOf, mockMesh, reachOfAnswer, ready, ridge, summit } from "./mesh-mock";
+import { alder, birch, broken, busy, cedar, deliveryAnswer, dogwood, eventsAnswer, expired, harbor, heardFromAnswer, json, keyOf, mockMesh, nodeEvent, reachOfAnswer, ready, ridge, summit } from "./mesh-mock";
 
 /**
  * What a gateway hears (/mesh/reach/?gateway=), reached from the gateway list
@@ -99,7 +99,7 @@ test("without a gateway the page is the list of gateways, and an old link to a n
     /TEST Ridge Gtwy\s*4 repeaters heard directly · 3 prefixes that name no single node/,
     /TEST Harbor Gtwy\s*1 repeater heard directly · 1 prefix that names no single node/,
     // A listed gateway that is not reporting is unknown, never "hears nobody".
-    /TEST Summit Gtwy\s*Not reporting, so what it hears is unknown\. That is not “hears nobody”\./,
+    /TEST Summit Gtwy\s*TEST Summit Gtwy has not reported what it hears since .+ PT\. What it hears now is unknown, not nothing\./,
   ]);
   await expect(page.locator("sierra-geo-map, .reach-how")).toHaveCount(0);
   await page.locator("#reach-choices").getByRole("link", { name: "TEST Harbor Gtwy" }).click();
@@ -115,38 +115,140 @@ test("without a gateway the page is the list of gateways, and an old link to a n
   await expect(page.locator(".report-heard__answer")).toHaveText("2 gateways heard its announcements", { timeout: 20000 });
 });
 
-test("a gateway with no record, or one that is not reporting, is unknown and never a zero", async ({ page }) => {
-  // Listed and not reporting.
+const peak = { id: `meshcore:${"0d".repeat(32)}`, name: "TEST Peak Gtwy", placeIds: [] as string[] };
+/** A gateway radio as the monitors' readings list it (so the Mesh page lists it), which no gateway record names. */
+const monitored = (node: typeof peak) => { const e = nodeEvent(ridge); return { ...e, id: node.id, headline: node.name, mesh: { ...e.mesh, publicKey: keyOf(node), name: node.name } }; };
+const withGateways = (...nodes: (typeof peak)[]) => { const a = eventsAnswer(); return { ...a, events: [...a.events, ...nodes.map(monitored)] }; };
+const slow = (ms: number, answer: () => unknown) => async (route: import("@playwright/test").Route) => { await new Promise((done) => setTimeout(done, ms)); return json(route, answer()); };
+
+test("a gateway the Mesh page lists is named here too, and one with no record is unknown by name, never a zero", async ({ page }) => {
+  // The monitors read three gateways; the gateways' record and the answer hold two.
+  await mockMesh(page, { events: (route) => json(route, withGateways(peak)) });
+  await page.goto("/mesh/"); await ready(page);
+  await expect(page.locator(".mesh-relay__hears a")).toHaveCount(3);
+  await page.locator(".mesh-relay__table tbody tr").filter({ hasText: "TEST Peak Gtwy" }).locator(".mesh-relay__hears a").click();
+  await ready(page);
+  expect(new URL(page.url()).search).toBe(`?gateway=${keyOf(peak)}`);
+  await expect(page.locator("h1")).toHaveText("What TEST Peak Gtwy hears");
+  await expect(page.locator("#reach-statement")).toHaveText(/Not known\s*TEST Peak Gtwy has not reported what it hears: it is not in the gateways' record\. What it hears is unknown, not nothing\./);
+  await expect(page.locator(".reach-gateway, sierra-geo-map")).toHaveCount(0);
+  await expect(page.locator("#content")).not.toContainText(/\b0 (repeaters|packets)\b|hears nothing|this gateway hears/i);
+  // The switch and the list of gateways name the same three.
+  await expect(page.locator(".reach-switch .segmented__option")).toHaveText(["TEST Ridge Gtwy", "TEST Harbor Gtwy", "TEST Peak Gtwy"]);
+  await page.goto("/mesh/reach/"); await ready(page);
+  await expect(page.locator("#reach-choices .reach-choice")).toHaveText(["TEST Ridge Gtwy", "TEST Harbor Gtwy", "TEST Peak Gtwy"]);
+  // Listed in the record and not reporting: when it last did.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { delivery: (route) => json(route, deliveryAnswer({ reporting: [ridge, harbor], quiet: [summit] })) });
   await page.goto(of(summit)); await ready(page);
   await expect(page.locator("h1")).toHaveText("What TEST Summit Gtwy hears");
-  await expect(page.locator("#reach-statement")).toHaveText(/Not known\s*Not reporting, so what it hears is unknown\. That is not “hears nobody”\./);
-  await expect(page.locator(".reach-gateway, sierra-geo-map")).toHaveCount(0);
-  await expect(page.locator("#content")).not.toContainText(/\b0 (repeaters|packets)\b|hears nothing/);
-  // Reporting, with nothing in the answer: what was recorded, said as that.
+  await expect(page.locator("#reach-statement")).toHaveText(/Not known\s*TEST Summit Gtwy has not reported what it hears since .+ PT\. What it hears now is unknown, not nothing\./);
+  // Reporting, with nothing in the answer: that is what was recorded, and it is headed so.
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { heardFrom: (route) => json(route, { ...heardFromAnswer(), radios: heardFromAnswer().radios.slice(0, 1) }) });
   await page.goto(of(harbor)); await ready(page);
-  await expect(page.locator("#reach-statement")).toContainText("Recorded nothing it could name a last repeater for in these hours. That is not “hears nobody”.");
+  await expect(page.locator("#reach-statement")).toHaveText(/Recorded nothing in these hours\s*Reporting, and recorded nothing it could name a last repeater for in these hours\. That is not “hears nobody”\./);
   await expect(page.locator(".reach-warning")).toHaveCount(0);
   // The record stopped three hours ago: nothing is concluded, and the page says the record is not current.
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { heardFrom: (route) => json(route, { ...heardFromAnswer(), radios: [] }), delivery: (route) => json(route, deliveryAnswer({ lastReceivedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() })) });
   await page.goto(of(ridge)); await ready(page);
   await expect(page.locator(".reach-warning")).toContainText(/No gateway radio has sent a record since .+ PT\. What the gateways heard after that is not here; that does not mean they heard nothing\./);
-  await expect(page.locator("#reach-statement")).toContainText("Nothing is concluded: the gateways' record is not current.");
-  // Whether any gateway is reporting could not be read, and the key is nobody's: no name is made up.
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-  await mockMesh(page, { delivery: (route) => broken(route) });
-  await page.goto(`/mesh/reach/?gateway=${"f".repeat(64)}`); await ready(page);
-  await expect(page.locator("h1")).toHaveText("What this gateway hears");
-  await expect(page.locator("#reach-statement")).toHaveText(/No record for this gateway\s*It is not in the answer for these hours, and whether any gateway is reporting could not be read\. That is not “none heard”\./);
+  await expect(page.locator("#reach-statement")).toHaveText(/Not known\s*Not in the answer for these hours\. The gateways' record is not current, so nothing is concluded\./);
   // Every listed gateway is quiet while the record is current: a warning, and the list of gateways claims nothing.
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockMesh(page, { heardFrom: (route) => json(route, { ...heardFromAnswer(), radios: [] }), delivery: (route) => json(route, deliveryAnswer({ reporting: [], quiet: [ridge, harbor] })) });
   await page.goto("/mesh/reach/"); await ready(page);
   await expect(page.locator(".reach-warning")).toContainText("No gateway radio is reporting now. A gateway with nothing here is not a gateway that hears nobody.");
-  await expect(page.locator("#reach-choices li")).toHaveText([/TEST Ridge Gtwy\s*Not reporting, so what it hears is unknown/, /TEST Harbor Gtwy\s*Not reporting/]);
+  await expect(page.locator("#reach-choices li")).toHaveText([/TEST Ridge Gtwy has not reported what it hears since/, /TEST Harbor Gtwy has not reported what it hears since/]);
+});
+
+test("a key that is no gateway is not called one: a repeater goes to its report, a stranger to the list of gateways", async ({ page }) => {
+  await mockMesh(page);
+  await page.goto(of(alder));
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/events/");
+  expect(new URL(page.url()).searchParams.get("record")).toBe(alder.id);
+  await page.goto(`/mesh/reach/?gateway=${"f".repeat(64)}`);
+  await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).search).toBe("/mesh/reach/");
+  await expect(page.locator("h1")).toHaveText("What the gateways hear");
+  // While the lists are read the key is nobody's gateway yet: the title claims nothing.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await mockMesh(page, { events: slow(1500, eventsAnswer) });
+  await page.goto(of(alder)); await ready(page);
+  await expect(page.locator("h1")).toHaveText("What a gateway hears");
+  await expect(page.locator("#reach-statement")).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/events/");
+  // A list that could not be read: whether it is a gateway is not known, and the reader is not sent anywhere on a guess.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await mockMesh(page, { delivery: (route) => broken(route) });
+  await page.goto(`/mesh/reach/?gateway=${"f".repeat(64)}`); await ready(page);
+  await expect(page.locator("#reach-statement")).toHaveText(/Not known\s*This radio is not in the answer for these hours, and not every list of gateways could be read, so whether it is a gateway is not known\./);
+  await expect(page.locator("h1")).toHaveText("What a gateway hears");
+  expect(new URL(page.url()).search).toBe(`?gateway=${"f".repeat(64)}`);
+});
+
+test("an empty list of gateways concludes only from reads that came back", async ({ page }) => {
+  const none = () => ({ ...heardFromAnswer(), radios: [] });
+  const nobody = () => ({ ...eventsAnswer(), events: eventsAnswer().events.filter((e) => e.id !== ridge.id && e.id !== harbor.id) });
+  const empty = () => deliveryAnswer({ reporting: [], quiet: [] });
+  // The gateways' record is still being read: nothing is said yet.
+  await mockMesh(page, { heardFrom: (route) => json(route, none()), events: (route) => json(route, nobody()), delivery: slow(1500, empty) });
+  await page.goto("/mesh/reach/"); await ready(page);
+  await expect(page.locator("#reach-window")).toBeVisible();
+  await expect(page.locator("#reach-none")).toHaveCount(0);
+  await expect(page.locator("#content")).not.toContainText("none is listed");
+  // Read, current and empty: no gateway reporting is the warning, and nothing is concluded.
+  await expect(page.locator("#reach-none")).toHaveText("No gateway is in the answer for these hours. Nothing is concluded from that.");
+  // It failed: said as that.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await mockMesh(page, { heardFrom: (route) => json(route, none()), events: (route) => json(route, nobody()), delivery: (route) => broken(route) });
+  await page.goto("/mesh/reach/"); await ready(page);
+  await expect(page.locator("#reach-none")).toHaveText("No gateway is in the answer for these hours, and the gateways' record could not be read. Nothing is concluded from that.");
+  // The list of radios failed.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await mockMesh(page, { heardFrom: (route) => json(route, none()), events: (route) => broken(route), delivery: (route) => json(route, { ...deliveryAnswer(), receivers: [] }) });
+  await page.goto("/mesh/reach/"); await ready(page);
+  await expect(page.locator("#reach-none")).toHaveText("No gateway is in the answer for these hours, and the list of radios could not be read. Nothing is concluded from that.");
+  await expect(page.locator("#content")).not.toContainText("none is listed");
+});
+
+test("nothing is said about positions until they are read", async ({ page }) => {
+  await mockMesh(page, { events: slow(2000, eventsAnswer) });
+  await page.goto(of(harbor)); await ready(page);
+  // The list is up from the answer; where the nodes are is still being read.
+  await expect(page.locator(".reach-list--nodes li")).toHaveText([/TEST Elm Rptr/]);
+  await expect(page.locator(".reach-gateway .badge, #reach-drawn")).toHaveCount(0);
+  await expect(page.locator("#content")).not.toContainText(/not drawn|no position|Not on the map/);
+  // Read: this gateway shares none, and now that is said.
+  await expect(page.locator(".reach-gateway .badge")).toHaveText("Not on the map");
+  await expect(page.locator("#reach-drawn")).toHaveText("This gateway shares no position, so nothing is drawn. What it heard is listed.");
+});
+
+test("the gateway switch on a phone: 44 px choices that wrap and cut long names, and a link to the list when there are many", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `meshcore:${(i + 16).toString(16).padStart(2, "0").repeat(32)}`, name: String.fromCharCode(65 + i).repeat(64), placeIds: [] as string[] }));
+  await mockMesh(page, { events: (route) => json(route, withGateways(...many(3))) });
+  await page.goto(of(ridge)); await ready(page);
+  const options = page.locator(".reach-switch .segmented__option");
+  await expect(options).toHaveCount(5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  for (const box of await options.evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height, right: r.right })))) {
+    expect(box.h).toBeGreaterThanOrEqual(44); expect(box.w).toBeGreaterThanOrEqual(44); expect(box.right).toBeLessThanOrEqual(390);
+  }
+  await options.nth(1).click();
+  await expect.poll(() => new URL(page.url()).search).toBe(`?gateway=${keyOf(harbor)}`);
+  // Twelve gateways: no row of buttons, a link to the list.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await mockMesh(page, { events: (route) => json(route, withGateways(...many(10))) });
+  await page.goto(of(ridge)); await ready(page);
+  const link = page.locator(".reach-switch").getByRole("link", { name: "Another gateway" });
+  await expect(link).toBeVisible();
+  await expect(page.locator(".reach-switch .segmented")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await link.click(); await ready(page);
+  await expect(page.locator("#reach-choices li")).toHaveCount(12);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
 
 test("a busy service is waited for and asked again, then said to be busy; nothing is shown as nothing heard", async ({ page }) => {
@@ -231,7 +333,7 @@ test("a phone: names typed by strangers wrap or are bounded, nothing scrolls sid
   // The override is gone from every name; the name reads as typed, left to right.
   expect(await page.locator("#content").evaluate((e, c) => (e.textContent ?? "").includes(c), flip)).toBe(false);
   await expect(page.locator(".reach-list--nodes").getByRole("link", { name: "rtpR tseT" })).toBeVisible();
-  const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#content a, #content button, #content summary")]
+  const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#content a, #content button, #content summary, #content label")]
     .filter((e) => e.offsetParent && !e.closest("sierra-geo-map")).map((e) => ({ text: (e.textContent || e.getAttribute("aria-label") || "").trim().slice(0, 30), w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) })).filter((r) => r.h < 44 || r.w < 44));
   expect(small, "tap targets").toEqual([]);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
