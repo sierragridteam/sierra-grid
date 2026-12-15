@@ -2,6 +2,7 @@
 import { navigate, urlState } from "@sierragridteam/design-system/lib/app";
 import { param } from "@sierragridteam/design-system/lib/url-state";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
+import { isShown } from "./auto-load";
 import { html, nothing, repeat } from "@sierragridteam/design-system/lib/template";
 import { feedItem, moreLink, callout } from "@sierragridteam/design-system/lib/ui";
 import { defineSelect, type SelectProps } from "@sierragridteam/design-system/lib/select";
@@ -127,8 +128,10 @@ ${allTypes || !archive ? html`        <form class="browser-filters" aria-label="
     entries.sort((a, b) => archive ? (Date.parse(b.revision?.observedAt || b.revision?.ingestedAt || "") || 0) - (Date.parse(a.revision?.observedAt || a.revision?.ingestedAt || "") || 0) || key(a).localeCompare(key(b)) : newestFirst(a.report, b.report));
     store.set({ entries, token, pages });
   }
-  async function loadMore() {
+  async function loadMore(event?: Event) {
     if (store.get().loadingMore) return;
+    // A list that is not shown (a phone with a report open) reads nothing by itself: see `auto-load.ts`.
+    if (!(event as CustomEvent<{ manual?: boolean }> | undefined)?.detail?.manual && !isShown(ctx.root.querySelector(".browser-results"))) return;
     store.set({ loadingMore: true, pageError: "" });
     try { await load(); if (!signal.aborted) { state.browserPages = pages; history.replaceState(history.state, "", stateUrl(state)); } }
     catch { if (!signal.aborted) store.set({ pageError: "More reports could not load. Try again; existing results are retained." }); }
