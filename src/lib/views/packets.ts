@@ -57,7 +57,7 @@ const selectionSchema = { packet: param.string(""), at: param.string("") };
 type Selection = { packet: string; at: string };
 type Opened = { state: "none" } | { state: "loading" } | { state: "ready"; value: PacketDetail } | { state: "failed"; error: unknown };
 type Page = {
-  packets: Packet[]; next: string; from: string | null; stalled: boolean; paused: boolean; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
+  packets: Packet[]; next: string; from: string | null; stalled: boolean; paused: boolean; layout: number; loading: boolean; failed: boolean; loadingMore: boolean; pageError: string;
   delivery: Read<Delivery>; recentFrom: number; selected: Selection; opened: Opened; readAt: number; refreshing: boolean;
   /** The gateway whose path is shown, when several heard the packet; "" is the first. */
   pathOf: string;
@@ -68,7 +68,7 @@ export async function mount(ctx: Context) {
   const { state, client, $, signal } = ctx;
   const kind = (state.packetKind || "") as PacketKind | "";
   const store = createStore<Page>({
-    packets: [], next: "", from: null, stalled: false, paused: false, loading: true, failed: false, loadingMore: false, pageError: "",
+    packets: [], next: "", from: null, stalled: false, paused: false, layout: 0, loading: true, failed: false, loadingMore: false, pageError: "",
     delivery: { state: "loading" }, recentFrom: NaN, selected: { packet: state.packet || "", at: state.packetAt || "" }, opened: { state: "none" }, readAt: 0, refreshing: false, pathOf: "",
   });
   const link = (patch: Partial<UrlState>) => stateUrl({ ...state, ...patch });
@@ -111,12 +111,22 @@ export async function mount(ctx: Context) {
   const newestFirst = (a: Packet, b: Packet) => Date.parse(b.firstHeardAt) - Date.parse(a.firstHeardAt) || a.hash.localeCompare(b.hash);
   const auto = autoLoad();
   addEventListener("scroll", () => { if (auto.scrolled()) store.set({ paused: false }); }, { capture: true, passive: true, signal });
+  // A list that comes back into the layout (a phone turned, a window widened) counts like a scroll. The page is drawn
+  // again so the end marker, which was refused while the list was hidden and is still waiting, measures itself anew.
+  let refusedHidden = false;
+  addEventListener("resize", () => {
+    if (!refusedHidden || !isShown(ctx.root.querySelector(".browser-results"))) return;
+    refusedHidden = false;
+    auto.scrolled();
+    store.set({ paused: false, layout: store.get().layout + 1 });
+  }, { passive: true, signal });
   async function loadMore(manual: boolean) {
     const now = store.get();
     // A step that found nothing is not repeated by scrolling: only a click goes further back.
     if (now.loadingMore || !next || (now.stalled && !manual)) return;
     // Nor is anything read by itself while the list is not shown (a phone with a packet open), or past the bound.
-    if (!auto.take(manual, isShown(ctx.root.querySelector(".browser-results")))) return;
+    const shown = isShown(ctx.root.querySelector(".browser-results"));
+    if (!auto.take(manual, shown)) { refusedHidden ||= !shown; return; }
     const mine = list;
     store.set({ loadingMore: true, pageError: "", paused: auto.spent });
     try {
@@ -341,7 +351,7 @@ export async function mount(ctx: Context) {
         ${title.cut && said ? html`<p class="packet-said__text" dir="auto">${said.text}${said.textCut ? html`<span class="text-cut" dir="ltr">${CUT_NOTE.label}<span class="sr-only">${CUT_NOTE.more}</span></span>` : nothing}</p>` : nothing}
         ${propertyList({ label: "Packet details", items: [
           { label: "Packet id", value: html`<code class="packet-id">${p.hash}</code>` },
-          ...packetFacts(p),
+          ...packetFacts(p, d.copies),
           ...(p.message ? [{ label: "Text reported by", value: `${p.message.corroboratedBy} ${p.message.corroboratedBy === 1 ? "gateway" : "gateways"}` }] : []),
           ...(said?.tidied ? [{ label: "Text", value: "Tidied or cut by this page" }] : []),
         ] })}

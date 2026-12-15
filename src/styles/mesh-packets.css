@@ -85,6 +85,7 @@
   .packet-detail .record-header__actions .btn, .packet-facts .stat__action { min-width: 44px; min-height: 44px; }
   .packet-detail :is(td, th, .ds-timeline__label) a, .packet-json, .packets-browser .filter-reset { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
   .packet-details > summary, .packet-about > summary { padding-block: var(--space-3); min-height: 44px; }
+  .packets-browser .select-trigger { min-height: 44px; }
   /* The trail's links, on the page whose trail is the way back to the list. */
   body:has(.packets-browser) #trail a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }

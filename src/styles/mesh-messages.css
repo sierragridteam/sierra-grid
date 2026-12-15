@@ -88,10 +88,12 @@
 .reach-choices li { display: grid; gap: 2px; min-width: 0; padding-block: var(--space-3); border-bottom: var(--border-soft); overflow-wrap: anywhere; }
 .reach-choice { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 /* A node's report: which gateways hear its announcements. */
-.report-heard { display: grid; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+/* One column that may be narrower than its longest label: a chip wraps instead of widening the block past its card. */
+.report-heard { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+.report-heard__chips .badge { white-space: normal; }
 .report-heard > * { margin: 0; }
 .report-heard__answer { color: var(--ink-strong); font-weight: var(--fw-semibold); }
-.report-heard__list { display: grid; gap: var(--space-2); padding: 0; list-style: none; }
+.report-heard__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: 0; list-style: none; }
 .report-heard__list li { display: grid; gap: 1px; min-width: 0; font-size: var(--fs-small); }
 .report-heard__list li a { font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
 @media (max-width: 720px), (pointer: coarse) {

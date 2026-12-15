@@ -354,6 +354,10 @@ test("a node's report says which gateways hear its announcements, and each leads
   await expect(block.locator(".report-heard__list li")).toHaveCount(2, { timeout: 20000 });
   await expect(block.locator(".report-heard__list li")).toHaveText([/^TEST Ridge Gtwy\s*1 to 4 hops, typically 2 · 6 announcements$/, /^TEST Harbor Gtwy\s*7 to 12 hops, typically 9 · 3 announcements$/]);
   await expect(block).toContainText("Heard, not reached.");
+  // The block stays inside its card: a wide screen does not scroll sideways because of a chip.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect(await block.locator(".report-heard__list li a").first().evaluate((a) => a.getBoundingClientRect().right <= a.closest(".report-block")!.getBoundingClientRect().right)).toBe(true);
   await expect(block).toContainText(/\d\d:00 to .+\d\d:00 PT/);
   await expect(block.getByRole("link", { name: "TEST Harbor Gtwy" })).toHaveAttribute("href", of(harbor));
   await block.getByRole("link", { name: "TEST Ridge Gtwy" }).click();

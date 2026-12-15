@@ -301,6 +301,7 @@ test("only the newest copies were read: no gateway is said to have none, and man
   await expect(detail.locator(".packet-gateways tbody tr")).toHaveCount(12, { timeout: 30000 });
   await expect(detail.locator(".packet-switch .segmented__option")).toHaveCount(0);
   expect((await detail.locator(".packet-switch").boundingBox())!.height).toBeLessThanOrEqual(64);
+  expect((await detail.locator("#packet-path-gateway").boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await detail.locator("#packet-path-gateway").click();
   await page.getByRole("option", { name: "TEST Gateway 2", exact: true }).click();
   await expect(detail.locator(".packet-path .ds-timeline__item").last()).toContainText("TEST Gateway 2");
@@ -384,18 +385,20 @@ test("older packets are not read by themselves while the list is hidden, and onl
   await expect(page.locator(".browser-results")).toBeHidden();
   await page.waitForTimeout(4000);
   expect(calls, "only the first page was read").toBe(1);
-  // Back at the list, a few pages are read to fill the screen, then it waits.
-  await page.getByRole("link", { name: "Close this packet" }).click();
+  // The window widens and the list is shown beside the packet: reading by itself goes on, bounded as ever.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.locator(".browser-results")).toBeVisible();
-  await expect.poll(() => calls).toBe(6);
-  await page.waitForTimeout(3000);
-  expect(calls, "no more than five pages in a row without the reader").toBe(6);
-  await expect(page.getByRole("button", { name: "Load older packets" })).toBeEnabled();
-  // Opening a packet again changes nothing, and a click reads one page.
+  await expect.poll(() => calls, "a list shown again reads without a reload").toBe(6);
+  await page.waitForTimeout(1500);
+  expect(calls).toBe(6);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".browser-results")).toBeHidden();
+  // The controls on a phone are 44 px tall.
+  await page.getByRole("link", { name: "Close this packet" }).click();
+  expect((await page.locator("#packet-kind").boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await page.locator("#packet-rows .packet-row").first().click();
   await expect(page.locator(".browser-results")).toBeHidden();
-  await page.waitForTimeout(2000);
-  expect(calls).toBe(6);
+  // Back at the list, a click reads a page and no run follows without the reader.
   await page.getByRole("link", { name: "Close this packet" }).click();
   await page.getByRole("button", { name: "Load older packets" }).click();
   await expect.poll(() => calls).toBeGreaterThan(6);

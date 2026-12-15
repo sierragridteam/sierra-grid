@@ -238,6 +238,11 @@ test("the gateways table: heard, listening with no copy, and not listening are t
 
 test("the folded details: the packet's own facts and every hop recorded", () => {
   assert.deepEqual(packetFacts(packet()), [{ label: "Kind", value: "Channel message" }, { label: "Sent", value: "Flooded" }, { label: "Longest path", value: "3 hops" }]);
+  // One copy that took the packet's most hops: the tile says it, so the details do not say it again.
+  assert.deepEqual(packetFacts(packet(), [{ hops: 3 }]).map((f) => f.label), ["Kind", "Sent"]);
+  assert.deepEqual(packetFacts(packet({ maxHops: null }), [{ hops: null }]).map((f) => f.label), ["Kind", "Sent"]);
+  assert.equal(packetFacts(packet({ maxHops: 5 }), [{ hops: 3 }])[2].value, "5 hops", "a later repeat went further: kept");
+  assert.equal(packetFacts(packet(), [{ hops: 3 }, { hops: 3 }]).length, 3);
   assert.deepEqual(packetFacts(packet({ route: "DIRECT", maxHops: null })).slice(1), [{ label: "Sent", value: "Not flooded" }, { label: "Longest path", value: "No hops" }]);
   const a = hop("7b", 4), b = hop("7b", 4), named = hop("a71c", 1, { id: "meshcore:a71c", name: "TEST Named Repeater" });
   const d = { packet: packet(), copies: [], notHeard: [], unknown: [], links: [

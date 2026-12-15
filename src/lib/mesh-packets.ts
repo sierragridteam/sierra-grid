@@ -355,11 +355,13 @@ export function pathSteps(copy: Copy, packet: Packet): { steps: Step[]; text: st
 }
 
 /** The packet's own facts, kept folded: what nobody needs to follow its path. */
-export function packetFacts(p: Packet): { label: string; value: string }[] {
+export function packetFacts(p: Packet, copies: Pick<Copy, "hops">[] = []): { label: string; value: string }[] {
+  // One copy whose hops are the packet's most: the tile above already says it.
+  const said = copies.length === 1 && (copies[0].hops ?? null) === (p.maxHops ?? null);
   return [
     { label: "Kind", value: kindWords(p.kind).label },
     { label: "Sent", value: p.route === "FLOOD" ? "Flooded" : "Not flooded" },
-    { label: "Longest path", value: p.maxHops === null || p.maxHops === undefined ? "No hops" : hopsText(p.maxHops) },
+    ...(said ? [] : [{ label: "Longest path", value: p.maxHops === null || p.maxHops === undefined ? "No hops" : hopsText(p.maxHops) }]),
   ];
 }
 
