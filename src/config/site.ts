@@ -113,12 +113,10 @@ export const pageMeta: Record<ViewId, PageMeta> = {
     index: false,
   },
   reach: {
-    title: "Who the SIERRA gateways hear: repeaters heard directly and how far announcements carry",
-    description: "Which repeaters each S.I.E.R.R.A gateway radio receives directly, and which gateways hear a node's announcements and through how many repeaters, over the last 24 whole hours. One way only: what a gateway heard, not what it reaches.",
+    title: "What each SIERRA gateway radio hears: the repeaters it receives directly",
+    description: "For one S.I.E.R.R.A gateway radio at a time, the repeaters it received packets from directly over the last 24 whole hours, on a map and in a list. One way only: what the gateway heard, not what it reaches.",
     data: [
       { label: "Per gateway radio, the last repeater its packets came by", path: "/api/v1/mesh/heard-from" },
-      { label: "Nodes whose announcements the gateway radios recorded", path: "/api/v1/mesh/advert-reach" },
-      { label: "One node's announcements, gateway by gateway (add node)", path: "/api/v1/mesh/reach-of" },
     ],
     // A day of radio traffic that is another day's tomorrow.
     index: false,

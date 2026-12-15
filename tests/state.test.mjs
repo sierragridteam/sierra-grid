@@ -133,7 +133,7 @@ test("Packets heard keeps the open packet, its time and the kind in the address,
   assert.deepEqual([dated.mode, dated.timeExplicit, stateUrl(dated)], ["now", false, "/mesh/packets/"]);
 });
 
-test("Messages keeps its channel in the address, and Who the gateways hear its node; neither has a period", () => {
+test("Messages keeps its channel in the address, and What a gateway hears its gateway; neither has a period", () => {
   const at = (path, search) => parseState(new URL("https://grid.test" + path + search));
   const fire = at("/mesh/messages/", "?channel=%23fire");
   assert.deepEqual([fire.topic, fire.channel], ["messages", "#fire"]);
@@ -143,13 +143,19 @@ test("Messages keeps its channel in the address, and Who the gateways hear its n
   for (const bad of ["%3Cscript%3E", "a%20b", "%23", "%23fire%26x"]) assert.equal(at("/mesh/messages/", "?channel=" + bad).channel, "", bad);
   assert.equal(at("/mesh/packets/", "?channel=Public").channel, "");
   assert.equal(stateUrl(changeView(fire, "packets")), "/mesh/packets/");
-  // A node chosen elsewhere is not carried into the conversation or the packet list.
+  // What a gateway hears is about one gateway, by its key; no other page reads one, and it does not follow to another page.
   const key = "ab".repeat(32);
-  const reach = at("/mesh/reach/", "?node=" + key.toUpperCase());
-  assert.deepEqual([reach.topic, reach.node], ["reach", key]);
-  assert.equal(stateUrl(reach), "/mesh/reach/?node=" + key);
+  const reach = at("/mesh/reach/", "?gateway=" + key.toUpperCase());
+  assert.deepEqual([reach.topic, reach.gateway], ["reach", key]);
+  assert.equal(stateUrl(reach), "/mesh/reach/?gateway=" + key);
   assert.equal(stateUrl(changeView(reach, "messages")), "/mesh/messages/");
-  assert.equal(at("/mesh/reach/", "?node=nonsense").node, "");
+  assert.equal(stateUrl(changeView(reach, "mesh")), "/mesh/");
+  assert.equal(at("/mesh/reach/", "?gateway=nonsense").gateway, "");
+  assert.equal(at("/mesh/", "?gateway=" + key).gateway, "");
+  // An old link to a node's reach still reads its node (the page sends it to the node's report), and the page's own links never carry one.
+  const old = at("/mesh/reach/", "?node=" + key.toUpperCase());
+  assert.equal(old.node, key);
+  assert.equal(stateUrl(old), "/mesh/reach/");
   for (const path of ["/mesh/messages/", "/mesh/reach/"]) {
     const dated = at(path, "?mode=history&time=fixed&from=2026-11-01T00:00:00.000Z&to=2026-11-02T00:00:00.000Z");
     assert.deepEqual([dated.mode, dated.timeExplicit, stateUrl(dated)], ["now", false, path]);

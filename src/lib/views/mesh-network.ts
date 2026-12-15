@@ -5,7 +5,6 @@
  */
 import { nodeReportUrl } from "./mesh";
 import { changeView, stateUrl } from "../state";
-import { meshPages } from "../mesh-section";
 import type { Context } from "../context";
 import { pageHero } from "../hero";
 import { data } from "../context";
@@ -56,7 +55,7 @@ const uptime = (seconds?: number | null) => (seconds === null || seconds === und
  * Relay and gateways: is each reporter reporting, is each gateway radio up,
  * and which radios each one reads. A host looks here for their own gateway.
  */
-function relayPanel(s: State, href: (key: string) => string, packets: string) {
+function relayPanel(s: State, href: (key: string) => string, packets: string, hears: (key: string) => string) {
   const groups = monitorGroups(s.radios, s.reporters, s.now);
   const gateways = groups.flatMap((g) => g.gateways), up = gateways.filter((r) => r.verdict.tone === "ok").length;
   const kicker = s.monitors === "ready" ? (gateways.length ? `${up} of ${gateways.length} gateways up · ${s.radios.length - gateways.length} repeaters read` : `${s.radios.length} radios read`) : "Who is watching the mesh";
@@ -69,12 +68,13 @@ function relayPanel(s: State, href: (key: string) => string, packets: string) {
           ${g.reporting === undefined ? nothing : badge(g.reporting ? "Reporting" : g.status === "STALE" ? "Stale" : "Not reporting", { tone: g.reporting ? "ok" : "elevated" })}
           <span class="meta">${Number.isFinite(g.lastReport) ? `last report ${since(g.lastReport, s.now)} ago` : "no report yet"}${g.every ? ` · reports about every ${g.every >= 120 ? `${Math.round(g.every / 60)} min` : "minute"}` : ""}</span></h3>
         <div class="table-scroll"><table class="table table--cards table--fields mesh-relay__table">
-          <thead><tr><th scope="col">Radio</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last answer</th><th scope="col">Next read</th><th scope="col" class="mesh-relay__num">Battery</th><th scope="col" class="mesh-relay__num">Up for</th></tr></thead>
+          <thead><tr><th scope="col">Radio</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last answer</th><th scope="col">Hears</th><th scope="col">Next read</th><th scope="col" class="mesh-relay__num">Battery</th><th scope="col" class="mesh-relay__num">Up for</th></tr></thead>
           <tbody>${[...g.gateways, ...g.repeaters].map((r) => html`<tr>
             <th scope="row"><a href=${href(r.key)}>${r.name}</a></th>
             <td data-label="Role">${r.role === "gateway" ? "Gateway" : "Repeater"}</td>
             <td data-label="Status">${badge(r.verdict.label, { tone: r.verdict.tone })}</td>
             <td data-label="Last answer">${r.verdict.detail}</td>
+            <td data-label="Hears" class="mesh-relay__hears">${r.role === "gateway" ? html`<a href=${hears(r.key)}>What it hears<span class="sr-only">: ${r.name}</span></a>` : "—"}</td>
             <td data-label="Next read" class="mesh-relay__next">${r.verdict.due ? (r.verdict.due > s.now ? `about ${clockTime.format(r.verdict.due)} PT` : "due now") : r.verdict.tone === "alarm" ? "retrying" : g.id === "relay" ? "—" : "no fixed schedule"}</td>
             <td data-label="Battery" class="mesh-relay__num">${r.batteryVolts === null || r.batteryVolts === undefined ? "—" : `${r.batteryVolts.toFixed(2)} V`}</td>
             <td data-label="Up for" class="mesh-relay__num">${uptime(r.uptimeSeconds)}</td>
@@ -112,6 +112,9 @@ export async function mountNetwork(ctx: Context) {
   defineChartElements(); defineSparkline();
   const href = (key: string) => nodeReportUrl(state, key);
   const packetsUrl = stateUrl({ ...changeView(state, "packets"), timeExplicit: false });
+  // Count-free: the Mesh page is indexed, so it leads to the conversation and carries none of it.
+  const messagesUrl = stateUrl({ ...changeView(state, "messages"), timeExplicit: false });
+  const hearsUrl = (key: string) => stateUrl({ ...changeView(state, "reach"), gateway: key.toLowerCase(), timeExplicit: false });
   const store = createStore<State>({ nodes: [], links: [], generatedAt: 0, error: "", archives: new Map(), archivesLoading: true, archivesFailed: 0, heat: "packetsReceivedPerMinute", radios: [], reporters: [], monitors: "loading", now: Date.now() });
 
   /** The relay's gateways are not on the map (they have no published location), so they come from the mesh records. */
@@ -173,7 +176,7 @@ export async function mountNetwork(ctx: Context) {
     const monitored = regional.filter((n) => n.admin);
     return html`
       ${pageHero({ kicker: "SIERRA mesh · Ebbetts Pass", title: "Mesh network",
-        actions: meshPages(state, "mesh"),
+        actions: moreLink(packetsUrl, "Follow a packet to the gateways"),
         lead: html`<span class="mesh-live">${Number.isFinite(lastRelay) ? html`<span class="live-dot" aria-hidden="true"></span><strong>Live</strong> · last relay ${ageText(s.now - lastRelay)} ago · ${live.length} of ${regional.length} nodes active in the last hour` : html`Waiting for mesh activity…`}</span>` })}
       ${s.error ? html`<p class="callout">${s.error}</p>` : nothing}
       <div class="stats stats--compact mesh-kpis">
@@ -202,7 +205,7 @@ export async function mountNetwork(ctx: Context) {
             <ul class="mesh-issues__why">${a.issues.map((i) => html`<li class=${i.severity}>${i.text}</li>`)}</ul></li>`)}</ol>`
             : html`<p class="meta">${s.archivesLoading ? "Checking monitor readings…" : "No node needs attention. Activity and monitor readings are within normal ranges."}</p>`)}
         ${heatPanel(s, regional, buckets, issueOf, (heat) => store.set({ heat }))}
-        ${card({ variant: "panel", title: "Mesh traffic", kicker: "Packets heard/min by the median monitored node", as: "section", class: "mesh-traffic" },
+        ${card({ variant: "panel", title: "Mesh traffic", kicker: "Packets heard/min by the median monitored node", as: "section", class: "mesh-traffic", actions: moreLink(messagesUrl, "Messages on public channels") },
           traffic.some((t) => t.value !== null)
             ? html`<sierra-line-chart class="ds-chart--quiet" .props=${chartProps("traffic", s, () => ({ label: "Mesh traffic, last 7 days", unit: "pkt/min", decimals: 0, timeZone: regionTimeZone, zero: true, height: 200, timeDomain: [buckets[0], buckets.at(-1)! + HOUR], series: [{ id: "traffic", label: "Median node", color: "glacier", area: true, points: traffic.map((t) => ({ time: t.time, value: t.value })) }] }))}></sierra-line-chart>`
             : html`<p class="meta">${s.archivesLoading ? "Loading monitor readings…" : "No monitor readings in the last 7 days."}</p>`)}
@@ -210,7 +213,7 @@ export async function mountNetwork(ctx: Context) {
           s.archives.size
             ? html`<sierra-line-chart class="ds-chart--quiet" .props=${chartProps("battery", s, () => ({ label: "Battery voltage by node, last 7 days", unit: "V", decimals: 2, timeZone: regionTimeZone, height: 200, timeDomain: [buckets[0], buckets.at(-1)! + HOUR], series: heatmapRows(monitored, s.archives, "batteryVolts", buckets).map((r) => ({ id: r.node.key, label: r.node.name.replace(/^SIERRA /, ""), points: buckets.map((time, i) => ({ time, value: r.values[i] })) })) }))}></sierra-line-chart>`
             : html`<p class="meta">${s.archivesLoading ? "Loading monitor readings…" : "No monitor readings."}</p>`)}
-        ${relayPanel(s, href, packetsUrl)}
+        ${relayPanel(s, href, packetsUrl, hearsUrl)}
         ${card({ variant: "panel", title: "Strongest links", kicker: "Most traffic in 72 h", as: "section", class: "mesh-links" }, linkTable(s, keys))}
         ${card({ variant: "panel", title: "Nodes", kicker: `${regional.length} in the region`, as: "section", class: "mesh-nodes" }, nodeTable(s, regional, issueOf, href))}
       </div>

@@ -32,6 +32,8 @@ export type State = {
   packetKind?: "" | "ADVERT" | "CHANNEL_TEXT" | "CHANNEL_DATA" | "RADIO_CHECK";
   /** Messages: the public channel the conversation is filtered to (`Public`, `#fire`), or "" for every channel. */
   channel?: string;
+  /** What a gateway hears: the gateway radio the page is about (its public key), or "" for the list of gateways. */
+  gateway?: string;
   /** Testing only: "live" shows the most recent wildfire, evacuation or shutoff as if active. */
   preview?: string;
 };
@@ -113,6 +115,7 @@ export function parseState(url: URL, now = Date.now()): State {
     packetAt,
     // A channel is a name the service lists; the page checks it against that list. Here it only has to look like one.
     channel: topic === "messages" && /^#?[\p{L}\p{N}][\p{L}\p{N}_-]{0,47}$/u.test(get("channel")) ? get("channel") : "",
+    gateway: topic === "reach" ? key(get("gateway")) : "",
     packetKind: topic === "packets" && ["ADVERT", "CHANNEL_TEXT", "CHANNEL_DATA", "RADIO_CHECK"].includes(get("kind")) ? get("kind") as "ADVERT" | "CHANNEL_TEXT" | "CHANNEL_DATA" | "RADIO_CHECK" : "",
     archiveSource: /^[a-zA-Z0-9:_-]{1,80}$/.test(get("archiveSource"))
       ? get("archiveSource")
@@ -161,7 +164,7 @@ export function changeView(
     revision: "",
     browserPages: 1,
     autoSelect: true,
-    ...(topic !== state.topic ? { packet: "", packetAt: "", packetKind: "" as const, channel: "", query: "", searchKind: "" as const, preview: "", archiveSource: "", archiveSearch: "", eventStatus: "current", severity: "", layer: "ALL" } : {}),
+    ...(topic !== state.topic ? { packet: "", packetAt: "", packetKind: "" as const, channel: "", gateway: "", query: "", searchKind: "" as const, preview: "", archiveSource: "", archiveSearch: "", eventStatus: "current", severity: "", layer: "ALL" } : {}),
     ...(!state.timeExplicit ? defaults(topic, now) : {}),
   };
 }
@@ -185,6 +188,7 @@ export function stateUrl(state: State): string {
   if (state.searchKind && state.query && state.topic === "search") q.set("kind", state.searchKind);
   if (state.timeExplicit) q.set("time", "fixed");
   if (state.topic === "messages" && state.channel) q.set("channel", state.channel);
+  if (state.topic === "reach" && state.gateway) q.set("gateway", state.gateway);
   if (state.topic === "packets") {
     if (state.packetKind) q.set("kind", state.packetKind);
     if (state.packet) { q.set("packet", state.packet); if (state.packetAt) q.set("at", state.packetAt); }
@@ -201,8 +205,8 @@ export function stateUrl(state: State): string {
     "archiveSearch",
   ] as const)
     if (state[k] && !(k.startsWith("weather") && !["discover", "weather"].includes(state.topic))
-      // A chosen node means nothing to the conversation or the packet list, and the reach map compares nothing.
-      && !((k === "node" || k === "compare") && ["messages", "packets"].includes(state.topic)) && !(k === "compare" && state.topic === "reach")) q.set(k, state[k]);
+      // A chosen node means nothing to the conversation, the packet list or a gateway's page.
+      && !((k === "node" || k === "compare") && ["messages", "packets", "reach"].includes(state.topic))) q.set(k, state[k]);
   if (state.preview === "live" && ["WILDFIRE", "POWER"].includes(state.topic)) q.set("preview", "live");
   const query = q.toString();
   return viewFor(state.topic).path + (query ? "?" + query : "");

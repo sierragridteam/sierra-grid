@@ -61,22 +61,26 @@ export const heardFromAnswer = (over: Record<string, unknown> = {}) => ({ ...win
   ]),
   radioRows(harbor, [heard("e5e5", elm, 90, { snrMedian: 11.5, rssiMedian: -95 }), heard("c0", null, 14, { candidates: 2 })]),
 ], ...over });
-const advert = (node: typeof ridge, radios: number, adverts: number, hopsMin: number | null) => ({ node, radios, adverts, hopsMin, lastHeardAt: ago(80) });
-export const advertReachAnswer = (over: Record<string, unknown> = {}) => ({ ...window(), scope, radiosAsked: 2, totalNodes: 6, truncated: false,
-  nodes: [advert(alder, 2, 24, 0), advert(birch, 1, 12, 0), advert(dogwood, 2, 9, 1), advert(elm, 1, 6, 3), advert(cedar, 1, 4, null), advert(expired, 1, 2, 5)], ...over });
 const heardBy = (radio: typeof ridge, hopsMin: number | null, hopsMedian: number | null, hopsMax: number | null, adverts: number) => ({ radio, adverts, copies: adverts * 2, hopsMin, hopsMedian, hopsMax, firstHeardAt: ago(20 * 60), lastHeardAt: ago(80) });
 export const reachOfAnswer = (node: typeof ridge, over: Record<string, unknown> = {}) => ({ ...window(), node, adverts: 24, advertsCapped: false, radiosAsked: 2,
   radios: node.id === expired.id ? [] : node.id === dogwood.id ? [heardBy(ridge, 1, 2, 4, 6), heardBy(harbor, 7, 9, 12, 3)] : [heardBy(ridge, 0, 0, 0, 20)], ...over });
 
 /** Invented positions in the foothills. The Harbor gateway and Cedar share none; the expired node has no report at all. */
 const POSITIONS: Record<string, [number, number]> = { [ridge.id]: [38.22, -120.42], [alder.id]: [38.3, -120.3], [birch.id]: [38.14, -120.36], [dogwood.id]: [38.36, -120.16], [elm.id]: [38.07, -120.53] };
-const nodeEvent = (node: typeof ridge) => {
+/** The gateways are the relay's companions: the Mesh page lists them from their monitor readings. */
+const GATEWAYS = [ridge.id, harbor.id];
+const admin = () => ({
+  airtimeMs: "0", batteryPercent: 81, batteryPercentSource: "", batteryVolts: 4.02, directDups: "0", floodDups: "0", fullEvents: "0", humidity: null, lastAttemptAt: ago(3), lastRssiDbm: null, lastSnrDb: null,
+  lastSuccessAt: ago(3), noiseFloorDbm: -110, packetsReceived: "2200", packetsSent: "3100", pressure: null, recvDirect: "0", recvErrors: "0", recvFlood: "0", reportedAt: ago(3), reporterId: "relay",
+  rxAirtimeMs: "0", sentDirect: "0", sentFlood: "0", temperatureC: 16.4, txQueueLen: null, uptimeSeconds: "126000", via: "", how: "", readAt: ago(3),
+});
+export const nodeEvent = (node: typeof ridge) => {
   const at = POSITIONS[node.id];
   return {
     id: node.id, layer: "MESH", category: "mesh node", severity: "INFO", status: "ACTIVE", headline: node.name, summary: "", subhead: "", description: "", areaLabel: "", canonicalUrl: "",
     geometry: at ? { geojson: "", bbox: { minLat: at[0], minLng: at[1], maxLat: at[0], maxLng: at[1] }, centroid: { lat: at[0], lng: at[1] } } : null, placeIds: [],
     provenance: { sourceId: "meshcore", sourceName: "MeshCore", attribution: "", sourceUrl: "", fetchedAt: ago(2) }, effective: null, expires: null, observedAt: ago(2), ingestedAt: ago(2), revision: 1, readings: 0, enhancement: null,
-    mesh: { publicKey: keyOf(node), nodeType: "REPEATER", name: node.name, telemetry: { snr: 0, rssi: 0, hopCount: 0, gateways: [], lastAdvertAt: ago(90), admin: null, lastHeardAt: ago(90), lastRelayedAt: ago(5), readVia: [] }, reachability: "UNKNOWN" }, nature: "STATE",
+    mesh: { publicKey: keyOf(node), nodeType: GATEWAYS.includes(node.id) ? "companion" : "repeater", name: node.name, telemetry: { snr: 0, rssi: 0, hopCount: 0, gateways: [], lastAdvertAt: ago(90), admin: GATEWAYS.includes(node.id) ? admin() : null, lastHeardAt: ago(90), lastRelayedAt: ago(5), readVia: [] }, reachability: "UNKNOWN" }, nature: "STATE",
   };
 };
 export const eventsAnswer = () => ({ events: [ridge, harbor, alder, birch, cedar, dogwood, elm].map(nodeEvent), nextPageToken: "", totalMatches: null, counts: [], matches: {}, search: null });
@@ -92,7 +96,7 @@ const at = (path: string) => (url: URL) => url.pathname === path;
 
 export type Mocks = {
   messages?: (route: Route, url: URL) => unknown; delivery?: (route: Route) => unknown; heardFrom?: (route: Route) => unknown;
-  advertReach?: (route: Route) => unknown; reachOf?: (route: Route, url: URL) => unknown; events?: (route: Route) => unknown;
+  reachOf?: (route: Route, url: URL) => unknown; events?: (route: Route) => unknown;
 };
 /**
  * Serve every mesh read of the two pages from the invented data. A test
@@ -109,7 +113,6 @@ export async function mockMesh(page: Page, mocks: Mocks = {}) {
   });
   await page.route(at("/api/v1/mesh/delivery"), (route) => (mocks.delivery ? mocks.delivery(route) : json(route, deliveryAnswer())));
   await page.route(at("/api/v1/mesh/heard-from"), (route) => (mocks.heardFrom ? mocks.heardFrom(route) : json(route, heardFromAnswer())));
-  await page.route(at("/api/v1/mesh/advert-reach"), (route) => (mocks.advertReach ? mocks.advertReach(route) : json(route, advertReachAnswer())));
   await page.route(at("/api/v1/mesh/reach-of"), (route) => {
     const url = new URL(route.request().url());
     if (mocks.reachOf) return mocks.reachOf(route, url);
@@ -117,6 +120,16 @@ export async function mockMesh(page: Page, mocks: Mocks = {}) {
     const node = [alder, birch, cedar, dogwood, elm, expired].find((n) => keyOf(n) === wanted);
     return node ? json(route, reachOfAnswer(node)) : json(route, { code: 5, codeName: "NOT_FOUND", message: "no such node", details: [] }, 404);
   });
+  // A node's own report (Events): the node, with no history, relations or links to speak of.
+  const NODES = [ridge, harbor, alder, birch, cedar, dogwood, elm];
+  await page.route((url) => /^\/api\/v1\/events\/meshcore(:|%3A)[0-9a-f]{64}(\/|$)/i.test(url.pathname), (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname), node = NODES.find((n) => path.includes(n.id));
+    if (!node) return json(route, { code: 5, codeName: "NOT_FOUND", message: "no such report", details: [] }, 404);
+    if (path.endsWith("/history")) return json(route, { collapsed: [], nextPageToken: "", revisions: [], search: null, totalMatches: null });
+    if (path.endsWith("/related")) return json(route, { eventId: node.id, related: [] });
+    return json(route, nodeEvent(node));
+  });
+  await page.route(at("/api/v1/mesh/links"), (route) => json(route, { generatedAt: ago(0), links: [], nodes: {}, window: "72h" }));
   await page.route((url) => url.pathname === "/api/v1/events" && url.searchParams.get("layer") === "MESH", (route) => (mocks.events ? mocks.events(route) : json(route, eventsAnswer())));
 }
 export const ready = (page: Page) => page.locator("#content[aria-busy='false']").waitFor({ timeout: 30000 });

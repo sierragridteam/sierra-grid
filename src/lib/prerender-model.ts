@@ -452,11 +452,11 @@ function messageSections(): StaticSection[] {
   }];
 }
 
-/** Who the gateways hear: a day of radio links, described and not reproduced. */
+/** What a gateway hears: a day of radio links, described and not reproduced. */
 function reachSections(): StaticSection[] {
   return [{
     id: "reach-about", title: "What this page shows",
-    lead: "For each of S.I.E.R.R.A's gateway radios, the repeaters it received packets from directly over the last 24 whole hours, with how many packets and the signal they arrived at; and for a chosen node, which gateways recorded its announcements and through how many repeaters. It is one way: what a gateway heard, not what it can reach.",
+    lead: "For each of S.I.E.R.R.A's gateway radios, the repeaters it received packets from directly over the last 24 whole hours, with how many packets and the signal they arrived at, one gateway at a time. It is one way: what a gateway heard, not what it can reach. Which gateways hear a node's announcements is in that node's own report.",
     entries: [],
     note: "A repeater is known by the short prefix of its key that a packet carries, which several nodes can share; only a prefix the service resolves to one node is drawn on the map. The figures are live data, in the JSON named above.",
   }];

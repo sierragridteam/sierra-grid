@@ -10,7 +10,6 @@ import { data } from "../context";
 import { pageHero } from "../hero";
 import { changeView, stateUrl, type State as UrlState } from "../state";
 import { fmt } from "../render";
-import { meshPageUrl, meshPages } from "../mesh-section";
 import { navigate } from "@sierragridteam/design-system/lib/app";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
 import { html, nothing, repeat } from "@sierragridteam/design-system/lib/template";
@@ -103,7 +102,7 @@ export async function mount(ctx: Context) {
     const options = [{ value: "", label: "Every channel" }, ...channels.map((c) => ({ value: c, label: channelName(c) }))];
     const heard = groups.filter((g) => g.messages.length), empty = groups.filter((g) => !g.messages.length).map((g) => g.channel);
     return html`
-      ${pageHero({ kicker: "SIERRA mesh · public channels", title: "Messages on public channels", lead: ABOUT, actions: meshPages(state, "messages") })}
+      ${pageHero({ kicker: "SIERRA mesh · public channels", title: "Messages on public channels", lead: ABOUT })}
       ${warning ? html`<div class="messages-warning">${callout(warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
       <div class="columns columns--wide-narrow messages-layout">
         <section class="messages-main" aria-label="Messages">
@@ -126,7 +125,7 @@ export async function mount(ctx: Context) {
           } satisfies LoadMoreProps} @load-more=${(event: Event) => void loadMore(!!(event as CustomEvent<{ manual?: boolean }>).detail?.manual)}></sierra-load-more>` : nothing}
         </section>
         <aside class="messages-aside" aria-label="About these messages">
-          ${card({ variant: "panel", title: "Who was listening", kicker: "Gateway radios", as: "section", actions: moreLink(meshPageUrl(state, "reach"), "Who the gateways hear") },
+          ${card({ variant: "panel", title: "Who was listening", kicker: "Gateway radios", as: "section", actions: moreLink(stateUrl({ ...changeView(state, "reach"), node: "", compare: "", timeExplicit: false }), "What the gateways hear") },
             html`<p id="message-gateways">${gatewayLine(rep)}</p><p class="meta">A message is here only if a gateway heard it. Nothing is recorded while a gateway's host is using it.</p>`)}
           ${card({ variant: "panel", title: "How to read a message", as: "section" },
             html`<dl class="messages-key">${HOW_TO_READ.map((k) => html`<div><dt>${k.term}</dt><dd>${k.text}</dd></div>`)}</dl>`)}

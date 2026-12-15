@@ -8,10 +8,11 @@ import { firstSaved, genericTimeline, nearPlace, readingCalls, reportProfile } f
 import { defineSparkline } from "@sierragridteam/design-system/lib/sparkline";
 import type { V1MeshTelemetryArchive } from "@sierragridteam/sdk";
 import { telemetryMetrics, telemetrySeries, type TelemetryMetric } from "./mesh-telemetry";
+import { HEARD_BY_NOTE, answerWords, reachOfView, readWithRetry, windowText, type Answer, type ReachOf } from "./mesh-reach";
 import { neighbourFacts, neighbourFeatures, neighbourStat, neighbours, type Neighbour, type NodeLinks } from "./mesh-neighbours";
 import { data, makeContext, type Context } from "./context";
 import { fmt } from "./render";
-import { stateUrl } from "./state";
+import { changeView, stateUrl } from "./state";
 import { changeValues, humanize, identifierList, isReading, reportChanges, reportFields, reportTitle, typeLabel, versionTotal, type Report, type Revision } from "./event-model";
 export { identifierList };
 
@@ -65,10 +66,12 @@ type Telemetry = { key: string; days: 1 | 7; archive?: V1MeshTelemetryArchive; l
 type Related = { event: Report; rule: string; confidence: string; reason: string };
 /** A mesh node's observed links, for its neighbours on the map. `key` is the node they were read for. */
 type Links = { key: string; result?: NodeLinks; failed?: boolean };
-type DetailState = { links: Links; related: Related[]; report?: Report; revision: string; revisions: Revision[]; next: string; loading: boolean; historyLoading: boolean; moreLoading: boolean; error: string; historyError: string; tel: Telemetry };
+/** Which gateways hear a mesh node's announcements. `key` is the node it was read for. */
+type HeardBy = { key: string; answer: Answer<ReachOf> };
+type DetailState = { heardBy: HeardBy; links: Links; related: Related[]; report?: Report; revision: string; revisions: Revision[]; next: string; loading: boolean; historyLoading: boolean; moreLoading: boolean; error: string; historyError: string; tel: Telemetry };
 export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClose) {
   defineDataDiff(); defineGeoMap(); defineSparkline();
-  const store = createStore<DetailState>({ links: { key: "" }, related: [], revision: "", revisions: [], next: "", loading: false, historyLoading: false, moreLoading: false, error: "", historyError: "", tel: { key: "", days: 1, loading: false, error: "" } });
+  const store = createStore<DetailState>({ heardBy: { key: "", answer: { state: "loading" } }, links: { key: "" }, related: [], revision: "", revisions: [], next: "", loading: false, historyLoading: false, moreLoading: false, error: "", historyError: "", tel: { key: "", days: 1, loading: false, error: "" } });
   let lifetime: AbortController | undefined;
   let request = ctx;
   const sourceFields = (report: Report) => Object.entries(reportFields(report)).filter(([key]) => !["Status", "Severity", "Headline", "Summary", "Area", "Original report"].includes(key));
@@ -132,6 +135,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const details = profile
       ? profile.sections.map(section => block(section.title, propertyList({ label: section.title, items: section.title === "Mesh activity" && neighbourLine ? [...section.items, { label: "Neighbors", value: neighbourLine }] : section.items })))
       : fields.length ? [block("Details", html`${groupFields(fields).map(([group, items]) => html`${group ? html`<h4 class="kicker report-group">${group}</h4>` : nothing}${propertyList({ label: group || "Details", items })}`)}`)] : [];
+    const heardByCard = meshKey && s.heardBy.key === meshKey ? heardBy(s.heardBy) : nothing;
     const telemetryCard = report.mesh && (report.mesh.telemetry as { admin?: unknown } | undefined)?.admin ? measurements(s.tel) : nothing;
     const timelineCard = block(moments.timelineDay ? `Timeline · ${moments.timelineDay}` : "Timeline", html`${timeline({ label: "Report timeline", items: moments.timeline })}<p class="meta report-legend"><span class="report-legend__source"></span>Source event <span class="report-legend__system"></span>Grid record</p>`);
     // What the service links to this report (a fire and its evacuations, an outage in a storm), strongest link first.
@@ -177,8 +181,8 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
           ${summaryCard}
           ${details}
         </div>
-        <aside class="report-aside" aria-label="Measurements, timeline and original report">${telemetryCard}${timelineCard}${relatedCard}${originalCard}</aside>
-      </div>` : html`<div class="columns report-columns" aria-label="Timeline and original report">${telemetryCard}${timelineCard}${relatedCard}${originalCard}</div>`}
+        <aside class="report-aside" aria-label="Measurements, timeline and original report">${telemetryCard}${heardByCard}${timelineCard}${relatedCard}${originalCard}</aside>
+      </div>` : html`<div class="columns report-columns" aria-label="Timeline and original report">${telemetryCard}${heardByCard}${timelineCard}${relatedCard}${originalCard}</div>`}
       <section class="report-section report-history" id="report-versions"><h3>Revision history</h3>
         ${s.revision ? html`<p class="meta">Complete revision history, including revisions after the selected one.</p>` : nothing}
         <div class="report-versions">${repeat(ordered.slice(0, recentUpdates), revision => revision.revision, version)}</div>
@@ -220,6 +224,32 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     store.set({ tel: { ...t, ...change } });
     if (change.days && change.days !== t.days) void loadTelemetry();
   }
+  /**
+   * Which gateway radios heard this node's announcements, and through how many repeaters. Each gateway leads to what it
+   * hears. Worded in `mesh-reach.ts`: a busy or failed read is said as that, and an empty answer is not "out of reach".
+   */
+  function heardBy(h: HeardBy) {
+    const words = answerWords(h.answer, "which gateways hear this node");
+    if (words || h.answer.state !== "ready")
+      return block("Heard by gateways", html`<div class="report-heard" role="status"><p class="meta">${words?.text ?? ""}</p>${words?.retry ? html`<button type="button" class="btn btn--outline btn--sm" @click=${() => void loadHeardBy(true)}>Try again</button>` : nothing}</div>`);
+    const view = reachOfView(h.answer.value);
+    const gatewayUrl = (key: string) => stateUrl({ ...changeView(ctx.state, "reach"), gateway: key, node: "", compare: "", timeExplicit: false });
+    return block("Heard by gateways", html`<div class="report-heard">
+      <p class="report-heard__answer">${view.title}</p>
+      ${view.gateways.length ? html`<ul class="report-heard__list">${view.gateways.map(g => html`<li><a href=${gatewayUrl(g.key)}><bdi>${g.name}</bdi></a><span>${g.hops} · ${g.adverts.toLocaleString("en-US")} ${g.adverts === 1 ? "announcement" : "announcements"}</span><span class="meta">last ${fmt(g.lastHeardAt)}</span></li>`)}</ul>` : nothing}
+      ${view.lines.map(line => html`<p class="meta">${line}</p>`)}
+      <p class="meta">${HEARD_BY_NOTE} ${windowText(h.answer.value)}</p></div>`);
+  }
+  /** Read once per node, when its report opens; a busy service is waited for a bounded number of times, and a node the reader has left stops asking. */
+  async function loadHeardBy(again = false) {
+    const key = store.get().report?.mesh?.publicKey?.toLowerCase(), active = request;
+    if (!key || (!again && store.get().heardBy.key === key)) return;
+    store.set({ heardBy: { key, answer: { state: "loading" } } });
+    const mine = () => !active.signal.aborted && store.get().heardBy.key === key;
+    const sleep = (ms: number) => new Promise<void>(done => { const timer = setTimeout(done, ms); active.signal.addEventListener("abort", () => { clearTimeout(timer); done(); }, { once: true }); });
+    const answer = await readWithRetry(() => data(active.client.getMeshReachOf({ node: key }, { signal: active.signal })), { sleep, aborted: () => !mine(), onWait: waiting => { if (mine()) store.set({ heardBy: { key, answer: { state: "loading", waiting } } }); } });
+    if (mine()) store.set({ heardBy: { key, answer: answer as Answer<ReachOf> } });
+  }
   /** A mesh node's links, read once per node: its neighbours for the map. */
   async function loadLinks() {
     const key = store.get().report?.mesh?.publicKey?.toLowerCase(), active = request;
@@ -257,7 +287,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     lifetime?.abort(); lifetime = new AbortController();
     const signal = AbortSignal.any([ctx.signal, lifetime.signal]);
     const active = request = makeContext(ctx.root, { ...ctx.state }, signal);
-    store.set({ links: { key: "" }, tel: { key: "", days: store.get().tel.days, loading: false, error: "" }, related: [], report: seed, revision, revisions: [], next: "", loading: !!id, historyLoading: !!id, moreLoading: false, error: "", historyError: "" });
+    store.set({ heardBy: { key: "", answer: { state: "loading" } }, links: { key: "" }, tel: { key: "", days: store.get().tel.days, loading: false, error: "" }, related: [], report: seed, revision, revisions: [], next: "", loading: !!id, historyLoading: !!id, moreLoading: false, error: "", historyError: "" });
     if (!id) return;
     // Related reports and the shape (lists are read without shapes) fill in when they arrive.
     void data(active.client.listRelatedEvents(id)).then(r => { if (!signal.aborted) store.set({ related: r.related as unknown as Related[] }); }, () => {});
@@ -265,7 +295,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
       void data(active.client.getEvent(id)).then(full => { const now = store.get().report; if (!signal.aborted && now?.id === id) store.set({ report: { ...now, geometry: full.geometry } }); }, () => {});
     // A node's measurements do not wait for its history.
     if (seed?.mesh && (seed.mesh.telemetry as { admin?: unknown } | undefined)?.admin) void loadTelemetry();
-    if (seed?.mesh && !revision) void loadLinks();
+    if (seed?.mesh && !revision) { void loadLinks(); void loadHeardBy(); }
     const historyPromise = data(active.client.getEventHistory(id, { pageSize: 50, kind: EVERY_KIND })).then(value => ({ ok: true as const, value }), () => ({ ok: false as const }));
     if (!seed && !revision) {
       try { const report = await data(active.client.getEvent(id)); if (!signal.aborted) store.set({ report }); }
@@ -289,6 +319,6 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     store.set({ revisions, next, historyError, loading: false, historyLoading: false });
     const loaded = store.get().report;
     if (loaded?.mesh && (loaded.mesh.telemetry as { admin?: unknown } | undefined)?.admin && !store.get().tel.archive && !store.get().tel.loading) void loadTelemetry();
-    if (loaded?.mesh && !revision) void loadLinks();
+    if (loaded?.mesh && !revision) { void loadLinks(); void loadHeardBy(); }
   };
 }

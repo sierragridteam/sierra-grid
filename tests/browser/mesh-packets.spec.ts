@@ -209,7 +209,7 @@ test("a packet that is gone, a filter and a phone", async ({ page }) => {
 
 test("the Mesh page leads to Packets heard, and it says what it is without JavaScript", async ({ page, request }) => {
   await page.goto("/mesh/"); await ready(page);
-  await page.locator(".grid-hero").getByRole("link", { name: "Packets heard" }).click();
+  await page.locator(".grid-hero").getByRole("link", { name: "Follow a packet to the gateways" }).click();
   await ready(page);
   expect(new URL(page.url()).pathname).toBe("/mesh/packets/");
   await expect(page.locator("#trail a")).toHaveText("Mesh network");

@@ -136,7 +136,7 @@ test("messages, gateway reach and packets are not indexed, and neither the sitem
   }
   // Each still names the JSON it is drawn from, for a reader that wants the data.
   assert.deepEqual(pageMeta.messages.data.map((d) => d.path), ["/api/v1/mesh/messages", "/api/v1/mesh/delivery"]);
-  assert.deepEqual(pageMeta.reach.data.map((d) => d.path), ["/api/v1/mesh/heard-from", "/api/v1/mesh/advert-reach", "/api/v1/mesh/reach-of"]);
+  assert.deepEqual(pageMeta.reach.data.map((d) => d.path), ["/api/v1/mesh/heard-from"]);
 });
 
 test("the build reads no message, no name and no gateway's record: nothing of them can be prerendered", async () => {

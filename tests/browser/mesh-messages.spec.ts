@@ -140,7 +140,7 @@ test("a phone: the conversation leads, nothing scrolls sideways, and what can be
   await expect(page.locator(".message").first()).toBeVisible();
   await noSidewaysScroll(page);
   expect((await page.locator(".message").first().boundingBox())!.y, "the first message is on the first screen").toBeLessThan(844);
-  const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".messages-main a, .messages-main button, .messages-aside a, .mesh-pages a")]
+  const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".messages-main a, .messages-main button, .messages-aside a")]
     .filter((e) => e.offsetParent).map((e) => ({ text: (e.textContent || "").trim().slice(0, 30), h: Math.round(e.getBoundingClientRect().height) })).filter((r) => r.h < 44));
   expect(small, "tap targets").toEqual([]);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -172,13 +172,16 @@ test("Packets heard shows a message's text on its packet, as text, and stays the
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/mesh/messages/?channel=Public");
 });
 
-test("the Mesh section leads with messages and the map, and no message is in what a crawler gets", async ({ page, request }) => {
+test("messages are reached from the Mesh page and return by the trail, and no message is in what a crawler gets", async ({ page, request }) => {
   await mockMesh(page);
   await page.goto("/mesh/"); await ready(page);
-  await expect(page.locator(".grid-hero .mesh-pages a")).toHaveText(["Messages on public channels", "Who the gateways hear", "Packets heard"]);
-  await page.locator(".grid-hero").getByRole("link", { name: "Messages on public channels" }).click();
+  await page.locator(".mesh-traffic").getByRole("link", { name: "Messages on public channels" }).click();
   await ready(page);
   expect(new URL(page.url()).pathname).toBe("/mesh/messages/");
+  // No strip of sibling pages: the trail leads back, and the card about the gateways leads to what they hear.
+  await expect(page.locator(".grid-hero a, .mesh-pages")).toHaveCount(0);
+  await expect(page.locator("#trail a")).toHaveText("Mesh network");
+  await expect(page.locator(".messages-aside").getByRole("link", { name: "What the gateways hear" })).toHaveAttribute("href", "/mesh/reach/");
   for (const path of ["/mesh/messages/", "/mesh/reach/"]) {
     const body = await (await request.get(path)).text();
     expect(body).toMatch(/<meta name="robots" content="noindex"/);
