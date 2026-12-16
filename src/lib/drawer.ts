@@ -43,11 +43,12 @@ export function installDrawer(signal: AbortSignal) {
         update(false, true);
       }
       if (event.key === "Tab") {
+        // Only what can take focus now: a hidden control (the cookie control without analytics) is not in the cycle.
         const links = Array.from(
           sidebar.querySelectorAll<HTMLElement>(
             "a[href], button:not([disabled])",
           ),
-        );
+        ).filter((link) => !link.closest("[hidden]"));
         const first = links[0],
           last = links.at(-1);
         if (event.shiftKey && document.activeElement === first) {

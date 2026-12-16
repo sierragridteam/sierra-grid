@@ -498,6 +498,28 @@ internals. A page-sized map's height is reserved before it loads.
 Vite's dependency prebundling excludes the design system (`astro.config.mjs`)
 so its MapLibre worker import is transformed normally.
 
+## Analytics
+
+Visits, clicks and uncaught errors are reported to PostHog through the design system's
+`Analytics` component, placed once in `BaseLayout`. One PostHog project
+serves every Sierra site; Grid's events carry `site: "grid"`
+(`src/config/analytics.ts`).
+
+- It runs only in a build that has `PUBLIC_POSTHOG_KEY` and only on
+  `grid.sierragridteam.org`. The Deploy workflow passes the key (a repository
+  variable; a PostHog project key is public). Checks, local builds and
+  previews have none and send nothing, and a reader without JavaScript is
+  not counted.
+- The reader is asked once whether cookies may be used; until they allow
+  them, and when they decline, visits are counted with nothing kept on the
+  device. The answer holds on every Sierra subdomain. The sidebar's
+  "Cookies" control asks again; it shows only where analytics runs.
+- To try it locally, build with `PUBLIC_POSTHOG_KEY=phc_test
+  PUBLIC_POSTHOG_HOSTS=127.0.0.1 PUBLIC_POSTHOG_API_HOST=/ingest`; events
+  then go to the local server (and fail there) instead of PostHog.
+  `tests/browser/analytics.spec.ts` checks the question and the control in
+  such a build and skips itself in any other.
+
 ## Data boundaries
 
 - Source time, Grid's receipt time and source health are different things, and
