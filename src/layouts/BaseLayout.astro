@@ -15,9 +15,11 @@ import "../styles/mesh-messages.css";
 import "../styles/explorer.css";
 import "../styles/event-browser.css";
 import IconSprite from "@sierragridteam/design-system/components/IconSprite.astro";
+import Analytics from "@sierragridteam/design-system/components/Analytics.astro";
 import type { Head } from "../lib/seo-model";
 import { absolute, ldJson } from "../lib/seo-model";
 import { SITE_NAME } from "../config/site";
+import { ANALYTICS } from "../config/analytics";
 interface Props {
   /** Title, description, canonical address and the page's data as alternates. */
   head: Head;
@@ -58,5 +60,6 @@ const image = absolute("/brand/sierra-mark.png");
     <IconSprite />
     <slot />
     <div id="toasts" class="toasts" aria-live="polite"></div>
+    <Analytics {...ANALYTICS} />
   </body>
 </html>

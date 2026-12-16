@@ -1,6 +1,8 @@
 packages:
   - '.'
 allowBuilds:
+  # posthog-js (through the design system) depends on core-js; its install script only prints a notice.
+  core-js: false
   esbuild: true
   sharp: true
 overrides:
