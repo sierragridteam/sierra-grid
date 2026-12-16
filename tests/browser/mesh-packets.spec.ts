@@ -139,7 +139,12 @@ test("a long unbroken name wraps on a small phone, and what can be tapped is 44 
 });
 
 test("several radios: heard, listening and missed, and unknown are kept apart", async ({ page }) => {
-  await page.route((url) => url.pathname === "/api/v1/mesh/delivery", answer((body) => ({ ...body, receivers: [...body.receivers, ...[eagle, alpine].map((r) => ({ ...r, lastHeardHour: body.receivers[0]?.lastHeardHour ?? body.stream.rolledUpThrough, buckets: [] }))] })));
+  // The record is current and covers the listed packets, whatever the live one is today:
+  // a count "of N radios" is only given then (a record that is behind says how many heard, not out of how many).
+  const hour = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000).toISOString();
+  await page.route((url) => url.pathname === "/api/v1/mesh/delivery", answer((body) => ({ ...body, from: "2026-01-01T00:00:00Z",
+    stream: { ...body.stream, lastReceivedAt: new Date().toISOString(), rolledUpThrough: hour },
+    receivers: [...body.receivers, eagle, alpine].map((r) => ({ buckets: [], ...r, lastHeardHour: hour })) })));
   await page.route(LIST, answer((body) => ({ ...body, packets: body.packets.map((p: any, i: number) => (i === 0 ? { ...p, receivers: 2 } : p)) })));
   await page.route(ONE, answer((body) => {
     const first = body.copies[0];
