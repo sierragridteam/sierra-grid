@@ -500,7 +500,7 @@ so its MapLibre worker import is transformed normally.
 
 ## Analytics
 
-Visits and errors are reported to PostHog through the design system's
+Visits, clicks and uncaught errors are reported to PostHog through the design system's
 `Analytics` component, placed once in `BaseLayout`. One PostHog project
 serves every Sierra site; Grid's events carry `site: "grid"`
 (`src/config/analytics.ts`).

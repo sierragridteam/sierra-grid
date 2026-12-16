@@ -17,6 +17,7 @@ name: Deploy
 #   DEPLOY_AWS_REGION                   region of the bucket
 #   DEPLOY_S3_BUCKET                    target bucket
 #   DEPLOY_CLOUDFRONT_DISTRIBUTION_ID   distribution to invalidate
+#   PUBLIC_POSTHOG_KEY                  PostHog project key (public); analytics runs only in a build that has it
 
 on:
   workflow_dispatch:
