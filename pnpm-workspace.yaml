@@ -7,4 +7,8 @@ allowBuilds:
   sharp: true
 overrides:
   '@emnapi/runtime': 1.11.3
+  # Security fixes (Dependabot): vite's dev server RCE, css-what's parser.
+  # svgo 4.1 still asks for css-what ^7; 8 only drops CommonJS.
+  'vite@>=8.0.0 <8.3.7': 8.3.7
+  'css-what@<8.1.0': ^8.1.0
 minimumReleaseAge: 0
