@@ -167,8 +167,8 @@ export async function mount(ctx: Context) {
     // The service cannot be asked for one gateway's packets, so a gateway's list is only drawn while it is the one listening.
     const alone = gateway && s.delivery.state === "ready" && derived(s).rep.radios.length === 1 && derived(s).listening;
     if (gateway && !alone) return html`<p class="meta">${derived(s).listening ? "Several gateways are listening; the packet list covers all of them." : "Not listening now."}</p>`;
-    const mine = gateway ? s.packets.value.filter((p) => p.message || p.sender) : s.packets.value.filter((p) => p.sender && nodeKey(p.sender.id) === key);
-    if (!mine.length) return html`<p class="meta">${gateway ? "Nothing readable in the latest packets." : "None among the latest announcements read."}</p>`;
+    const mine = gateway ? s.packets.value : s.packets.value.filter((p) => p.sender && nodeKey(p.sender.id) === key);
+    if (!mine.length) return html`<p class="meta">${gateway ? "No packets listed." : "None among the latest announcements read."}</p>`;
     return html`<div class="feed">${mine.slice(0, 6).map((p) => packetItem(p, state))}</div>`;
   }
   function readings(s: Page, archive?: V1MeshTelemetryArchive) {

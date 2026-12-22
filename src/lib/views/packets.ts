@@ -1,8 +1,8 @@
 /**
  * Packets heard: a week of broadcasts by hour, and under it the packets of the
  * hour that was opened (or the newest), beside the one that is open. The list
- * leads with who sent a packet or what it said; private messages are
- * counted and one press away. The open packet is a record (`recordLayout`),
+ * leads with who sent a packet or what it said; one whose content is encrypted
+ * is listed and marked. The open packet is a record (`recordLayout`),
  * as a report on Events is. A caveat is a short
  * label; sentences live in the folded block. Every word is decided in
  * `mesh-packets.ts`; this file reads the API and renders.
@@ -31,7 +31,7 @@ import {
 } from "../mesh-packets";
 import { lastHopShare, type HeardFrom } from "../mesh-reach";
 import { countedHours, nobodyListened, periodDay, periodTitle, streamRhythm, type Rhythm } from "../mesh-rhythm";
-import { isPrivate, packetItem, weekHeat } from "../mesh-parts";
+import { isEncrypted, packetItem, weekHeat } from "../mesh-parts";
 
 /**
  * Back and Forward mount the page again (the router's doing), and a page that
@@ -41,7 +41,6 @@ import { isPrivate, packetItem, weekHeat } from "../mesh-parts";
 let traversed = false, lastOpen: { packet: string; at: string } | undefined;
 if (typeof addEventListener === "function") addEventListener("popstate", () => { traversed = true; });
 
-/** About four in ten packets are private messages, so a page is long enough to leave a full list. */
 const PAGE = 300, PERIOD_PAGE = 500;
 const HOUR = 3_600_000, WEEK_HOURS = 168;
 /**
@@ -74,7 +73,6 @@ export async function mount(ctx: Context) {
   const kind = (state.packetKind || "") as PacketKind | "";
   const phone = matchMedia("(max-width: 700px)");
   const from = Date.parse(state.packetsFrom || ""), to = Date.parse(state.packetsTo || ""), period = Number.isFinite(from) && Number.isFinite(to);
-  const everything = !!state.packetsAll;
   const hoursEnd = Math.floor(Date.now() / HOUR) * HOUR;
   const store = createStore<Page>({
     packets: [], next: "", from: null, stalled: false, paused: false, layout: 0, loading: true, failed: false, loadingMore: false, pageError: "",
@@ -245,7 +243,7 @@ export async function mount(ctx: Context) {
     const rep = reporting(s.delivery, Date.now());
     const listState: ListState = { loading: s.loading, failed: s.failed, packets: s.packets, more: !!s.next, kind, from: s.from, stream: rep.state };
     const open = !!s.selected.packet;
-    const rows = everything ? s.packets : s.packets.filter((p) => !isPrivate(p)), held = s.packets.length - rows.length;
+    const rows = s.packets;
     const unheard = period && s.week.state === "ready" && nobodyListened(from, to, s.week.value.hours, s.week.value.rhythm);
     const total = s.packets.length.toLocaleString("en-US");
     const count = period && !s.loading && !s.failed ? (unheard && !s.packets.length ? "No gateway was listening" : `${s.next ? "More than " : ""}${total} ${s.packets.length === 1 ? "packet" : "packets"}`) : "";
@@ -266,8 +264,7 @@ export async function mount(ctx: Context) {
           </form>
           <h2 id="packet-list-heading" class="sr-only" tabindex="-1">Packets, newest first</h2>
           <div class="browser-count">
-            <p id="packet-count" class="meta" role="status">${!held || s.failed ? (unheard && !s.packets.length ? "" : listCount(listState)) : `${rows.length.toLocaleString("en-US")} of ${total}${s.next ? " newest" : ""}`}</p>
-            ${held || everything ? html`<a class="filter-reset" href=${link({ packetsAll: !state.packetsAll, packet: "", packetAt: "" })}>${everything ? "Hide private messages" : `Show ${held.toLocaleString("en-US")} private`}</a>` : nothing}
+            <p id="packet-count" class="meta" role="status">${(unheard && !s.packets.length ? "" : listCount(listState))}</p>
             ${s.readAt && !period ? html`<button type="button" class="filter-reset" ?disabled=${s.refreshing || s.loadingMore} @click=${() => void refresh()}>${s.refreshing ? "Reading…" : "Check for newer"}</button>` : nothing}
           </div>
           ${s.loading && !s.packets.length ? html`<div aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(() => html`<div class="skeleton skeleton--row"></div>`)}</div>` : nothing}
@@ -275,7 +272,7 @@ export async function mount(ctx: Context) {
             const on = packetDay(p.firstHeardAt), heading = !period && on !== day ? ((day = on), html`<li class="packet-day"><h3 class="browser-day">${on}</h3></li>`) : nothing;
             const current = p.hash === s.selected.packet && (!s.selected.at || s.selected.at === p.firstHeardAt);
             return html`${heading}<li class="packet-item" data-packet=${p.hash} data-at=${p.firstHeardAt}>${packetItem(p, state, { selected: current, onSelect: () => select({ packet: p.hash, at: p.firstHeardAt }) })}</li>`;
-          })}</ol>` : s.packets.length ? html`<div class="browser-empty"><h2>Only private messages</h2><p>${total} heard, on channels Grid does not publish.</p></div>` : nothing}
+          })}</ol>` : nothing}
           ${s.failed && !s.packets.length ? html`<p><button class="btn btn--outline" data-retry>Try again</button></p>`
             : s.failed ? html`<p class="meta" role="status">Newer packets could not be read; the list is as of ${fmt(s.readAt)}.</p>` : nothing}
           ${!s.loading && !s.failed && !s.packets.length ? (() => { const empty = unheard ? { title: "Not listening", text: "No gateway radio has a record of these hours, so what was sent is not known." } : period ? { title: "No packets listed", text: "None were recorded in this period." } : listEmpty(listState); return html`<div class="browser-empty"><h2>${empty.title}</h2><p>${empty.text}</p>${kind && !s.next ? moreLink(link({ packetKind: "" }), "Show every kind") : nothing}</div>`; })() : nothing}
@@ -338,7 +335,7 @@ export async function mount(ctx: Context) {
         trailing: badge(r.status, { tone: r.tone, dot: r.state === "heard" }) });
     };
     return recordLayout({
-      header: recordHeader({ tags: title.title === kindWords(p.kind).label ? [] : [kindWords(p.kind).label], title: title.title, actions: close }),
+      header: recordHeader({ badges: isEncrypted(p) ? [{ label: "Encrypted", tone: "muted", dot: false }] : [], tags: title.title === kindWords(p.kind).label ? [] : [kindWords(p.kind).label], title: title.title, actions: close }),
       facts: html`${said ? html`${stat({ label: "Name", value: html`<bdi>${said.sender}</bdi>`, sub: "as typed, unverified" })}
           ${stat({ label: "Channel", value: said.channelName, href: stateUrl({ ...changeView(state, "messages"), channel: said.channel, timeExplicit: false }), actionLabel: `Messages on ${said.channelName}` })}` : nothing}
         ${stat({ label: "First heard", value: packetClock(p.firstHeardAt), sub: packetDay(p.firstHeardAt), href: packetsUrl(state, Math.floor(Date.parse(p.firstHeardAt) / HOUR) * HOUR, (Math.floor(Date.parse(p.firstHeardAt) / HOUR) + 1) * HOUR), actionLabel: "Packets heard in this hour" })}
@@ -384,7 +381,7 @@ export async function mount(ctx: Context) {
   if (signal.aborted) return;
   store.set({ loading: false });
   // Beside a list there is room for a packet, so the newest is open, as on Events. It takes no focus and no step of history.
-  const first = (everything ? store.get().packets : store.get().packets.filter((p) => !isPrivate(p)))[0];
+  const first = store.get().packets[0];
   if (first && wide() && !byHistory && !selection.get().packet) {
     const to = { packet: first.hash, at: first.firstHeardAt };
     history.replaceState(history.state, "", selection.href(to));

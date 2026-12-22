@@ -156,9 +156,9 @@ test("Packets heard shows a message's text on its packet, as text, and stays the
   await page.route((url) => url.pathname === `/api/v1/mesh/packets/${withText.hash}`, (route) => json(route, { packet: withText, copies: [{ radio: ridge, heardAt: withText.firstHeardAt, hops: 0, path: [], snr: 9, rssi: -80, late: false, timesHeard: 1 }], notHeard: [], unknown: [harbor], links: [] }));
   await page.goto("/mesh/packets/"); await ready(page);
   const rows = page.locator("#packet-rows .packet-item");
-  // The private message is counted, not listed.
-  await expect(rows).toHaveCount(1);
-  await expect(page.locator("#packet-count")).toHaveText("1 of 2");
+  // The one without text is listed too, and says why it has none.
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("Encrypted");
   await expect(rows.first().locator(".packet-said")).toContainText(HOSTILE_TEXT);
   await rows.first().click();
   const detail = page.locator("#packet-detail");

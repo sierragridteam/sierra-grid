@@ -111,9 +111,9 @@ An hour without a gateway record is "not listening", never quiet
   through `nodeUrl` (`state.ts`). Events sends a radio here too; only an old
   revision of one opens there (`recordUrl`).
 - **Packets heard** (`/mesh/packets/`): the week by hour, and the packets of
-  the hour opened from any chart (`from`, `to`). Private messages (a
-  channel the Grid does not publish, `isPrivate`) are counted and shown with
-  `show=all`; everything else is listed. The week is a pace, not a count: the
+  the hour opened from any chart (`from`, `to`). Every packet is
+  listed: what the protocol shows in the open is shown, and content that was
+  encrypted is marked so (`isEncrypted`). The week is a pace, not a count: the
   hourly record includes private kinds the list never shows.
 - **Messages** (`/mesh/messages/`): the public channels.
 - **A link on a map** (`linkLook`, every mesh map): width and opacity are how

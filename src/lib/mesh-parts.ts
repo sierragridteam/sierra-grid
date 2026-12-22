@@ -23,19 +23,18 @@ export function weekHeat(p: { label: string; hours: number[]; rhythm: Rhythm; un
 
 /** A packet somebody can read something in: a public message, or one that names who sent it. */
 /**
- * A message on a channel the Grid does not publish: it was written for the
- * people who hold that channel's key. Lists leave these out until asked.
+ * Sent on a channel, and its content not given: what the radios relayed was
+ * encrypted. The packet, its kind, time and path are in the open and listed.
  */
-export const isPrivate = (p: Packet) => p.kind === "CHANNEL_TEXT" && !p.message;
-export const readable = (p: Packet) => !!(p.message || nameText(p.sender?.name) || nameText(p.check?.sender?.name));
+export const isEncrypted = (p: Packet) => (p.kind === "CHANNEL_TEXT" || p.kind === "CHANNEL_DATA") && !p.message;
 
 /** One packet in a list: who, or what was said; the kind only when there is nothing better to say. */
 export function packetItem(p: Packet, state: State, o: { selected?: boolean; onSelect?: () => void; level?: 3 | 4 } = {}) {
   const said = packetMessage(p.message), from = nameText(p.sender?.name) || nameText(p.check?.sender?.name), words = kindWords(p.kind);
-  const title = said ? html`<bdi>${said.sender}</bdi>` : from ? html`<bdi>${from}</bdi>` : isPrivate(p) ? "Private message" : words.label;
+  const title = said ? html`<bdi>${said.sender}</bdi>` : from ? html`<bdi>${from}</bdi>` : words.label;
   const under = said
     ? html`<p class="feed-item__place packet-said" dir="auto"><bdi>${said.text}</bdi>${said.textCut ? html` <span class="text-cut" dir="ltr">${CUT_NOTE.label}</span>` : nothing}</p>`
-    : from ? html`<p class="feed-item__place">${words.label}</p>` : nothing;
+    : from ? html`<p class="feed-item__place">${words.label}</p>` : isEncrypted(p) ? html`<p class="feed-item__place">Encrypted</p>` : nothing;
   // The first copy's hops, as the open packet leads with; else only the most any copy took is known.
   const first = p.firstHops, most = mostHopsText(p.maxHops).short;
   return feedItem({ dense: true, level: o.level ?? 3, title, time: packetClock(p.firstHeardAt), timeAt: p.firstHeardAt, selected: o.selected, onSelect: o.onSelect,

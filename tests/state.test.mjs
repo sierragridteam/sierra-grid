@@ -133,7 +133,8 @@ test("Packets heard keeps the open packet, its time and the kind in the address,
   assert.deepEqual([dated.mode, dated.timeExplicit, stateUrl(dated)], ["now", false, "/mesh/packets/?from=2026-11-01T00%3A00%3A00.000Z&to=2026-11-02T00%3A00%3A00.000Z"]);
   for (const bad of ["?from=2026-11-01T00:00:00Z", "?from=2026-11-02T00:00:00Z&to=2026-11-01T00:00:00Z", "?from=2026-10-01T00:00:00Z&to=2026-11-01T00:00:00Z", "?from=x&to=y"])
     assert.equal(stateUrl(at(bad)), "/mesh/packets/", bad);
-  assert.equal(stateUrl(at("?show=all")), "/mesh/packets/?show=all");
+  // There is nothing held back to ask for: an old "show all" link is the list.
+  assert.equal(stateUrl(at("?show=all")), "/mesh/packets/");
   assert.equal(stateUrl(changeView(dated, "mesh")), "/mesh/");
 });
 

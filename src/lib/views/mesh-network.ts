@@ -27,7 +27,7 @@ import { nodeKey } from "../mesh-reach";
 import { packetKey, reporting, type Delivery, type Packet } from "../mesh-packets";
 import { nameText } from "../mesh-messages";
 import { against, countedHours, gatewayRhythm, joinHours, meshTitle, type HourlyDelivery, type Rhythm } from "../mesh-rhythm";
-import { packetItem, readable } from "../mesh-parts";
+import { packetItem } from "../mesh-parts";
 
 const HOUR = 3_600_000, DAYS = 7, REFRESH_MS = 60_000, ARRIVING_MS = 30_000, ARRIVING_SHOWN = 9;
 /** A phone has no room for a column an hour: six hours to a cell there. */
@@ -45,7 +45,7 @@ type State = {
   nodes: MeshNode[]; links: MeshLink[]; generatedAt: number; error: string;
   archives: Map<string, V1MeshTelemetryArchive>; archivesLoading: boolean;
   delivery: HourlyDelivery & Delivery | null; deliveryFailed: boolean;
-  /** The newest packets somebody can read something in, newest first. */
+  /** The newest packets, newest first. */
   arriving: Packet[]; arrivingState: "loading" | "ready" | "failed";
   pattern: Pattern; narrow: boolean; now: number;
 };
@@ -73,8 +73,8 @@ export async function mountNetwork(ctx: Context) {
   }
   async function loadArriving() {
     try {
-      const r = await data(client.listMeshPackets({ limit: 100 }, { signal }));
-      if (!signal.aborted) store.set({ arriving: (r.packets as Packet[]).filter(readable).slice(0, ARRIVING_SHOWN), arrivingState: "ready", now: Date.now() });
+      const r = await data(client.listMeshPackets({ limit: ARRIVING_SHOWN }, { signal }));
+      if (!signal.aborted) store.set({ arriving: r.packets as Packet[], arrivingState: "ready", now: Date.now() });
     } catch { if (!signal.aborted && !store.get().arriving.length) store.set({ arrivingState: "failed" }); }
   }
 
@@ -117,7 +117,7 @@ export async function mountNetwork(ctx: Context) {
         </section>
         ${card({ variant: "panel", title: "Arriving now", as: "section", class: "mesh-arriving", footer: html`${moreLink(packetsUrl(state), "All packets")} ${moreLink(stateUrl({ ...changeView({ ...state, timeExplicit: false }, "messages"), node: "", compare: "" }), "Messages")}` },
           s.arriving.length ? html`<div class="feed" data-nosnippet>${repeat(s.arriving, packetKey, (p) => packetItem(p, state))}</div>`
-          : html`<p class="meta" role="status">${s.arrivingState === "loading" ? "Reading the latest packets…" : s.arrivingState === "failed" ? "The latest packets could not be read." : "Nothing readable in the latest packets."}</p>`)}
+          : html`<p class="meta" role="status">${s.arrivingState === "loading" ? "Reading the latest packets…" : s.arrivingState === "failed" ? "The latest packets could not be read." : "No packets listed."}</p>`)}
       </div>
       ${weekPanel(s, regional, buckets, through, href, (a, b) => packetsUrl(state, a, b), (pattern) => store.set({ pattern }))}
       <p class="meta mesh-footnote" data-page-updated>What the gateways heard is not everything that was sent. Updated ${fmt(s.generatedAt)}, refreshing every minute.</p>`;

@@ -62,20 +62,22 @@ test("old addresses lead to the radio's page", async ({ page }) => {
   await expect(page).toHaveURL(/\/mesh\/$/);
 });
 
-test("Packets leaves out private messages and counts them, one press away", async ({ page }) => {
+test("Packets lists every packet and marks what is encrypted", async ({ page }) => {
+  let sent = 0;
+  await page.route((url) => url.pathname === "/api/v1/mesh/packets", async (route) => {
+    const response = await route.fetch(), body = await response.json();
+    if (!sent) sent = body.packets.length;
+    await route.fulfill({ response, json: { ...body, truncated: false, nextBefore: "" } });
+  });
   await page.goto("/mesh/packets/");
   const rows = page.locator("#packet-rows .packet-item");
   await expect(rows.first()).toBeVisible({ timeout: 30000 });
-  await expect(page.locator("#packet-count")).toHaveText(/^[\d,]+ of [\d,]+/);
-  await expect(rows.filter({ hasText: "Private message" })).toHaveCount(0);
+  await expect(rows).toHaveCount(sent);
+  await expect(rows.filter({ hasText: "Encrypted" }).first()).toContainText(/Channel (message|data)/);
+  await expect(rows.filter({ hasText: "Node announcement" }).filter({ hasText: "Encrypted" })).toHaveCount(0);
   // On a wide screen the newest is open beside the list, without a step of history.
   await expect(page.locator(".packet-detail .record")).toBeVisible();
   await expect(page.locator(".packet-item .is-selected")).toHaveCount(1);
-  await page.getByRole("link", { name: /^Show [\d,]+ private$/ }).click();
-  await expect(page).toHaveURL(/show=all/);
-  await expect(rows.filter({ hasText: "Private message" }).first()).toBeAttached({ timeout: 30000 });
-  await page.getByRole("link", { name: "Hide private messages" }).click();
-  await expect(page).not.toHaveURL(/show=all/);
 });
 
 test("the tiles for nodes here and beyond open their tables, and a row its node", async ({ page }) => {
