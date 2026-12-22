@@ -98,7 +98,9 @@ test("the tiles for nodes here and beyond open their tables, and a row its node"
 
 test("a page under Mesh starts where every other page does: a kicker, then the title", async ({ page }) => {
   const top = async (path: string, kicker: string) => {
-    await page.goto(path); await expect(page.locator("h1")).toBeVisible({ timeout: 30000 });
+    await page.goto(path);
+    // The built header gives way to the live one: measure once the view is up.
+    await expect(page.locator("#content")).toHaveAttribute("aria-busy", "false", { timeout: 30000 }); await expect(page.locator("h1")).toBeVisible();
     const of = (selector: string) => page.locator(selector).first().evaluate((el) => { const r = el.getBoundingClientRect(), c = getComputedStyle(el); return { x: Math.round(r.x), size: c.fontSize, color: c.color, family: c.fontFamily }; });
     return { kicker: await of(kicker), title: await of("h1"), y: Math.round((await page.locator("h1").boundingBox())!.y) };
   };
