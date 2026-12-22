@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attention, errorRateRows, heatmapRows, hourBuckets, lastActive, linkLook, linkStrength, nodeTone, readLayers } from "../src/lib/mesh-fleet.ts";
+import { attention, layerClock, LAYERS_STALE_MS, errorRateRows, heatmapRows, hourBuckets, lastActive, linkLook, linkStrength, nodeTone, readLayers } from "../src/lib/mesh-fleet.ts";
 
 const now = Date.parse("2026-11-10T00:00:00Z");
 const H = 3_600_000;
@@ -98,4 +98,10 @@ test("a battery that was low when its readings stopped is still said, with its a
   assert.equal(a.worst, "alarm");
   assert.match(a.issues.find((i) => /Battery low/.test(i.text)).text, /^Battery low · 3\.30 V, read .+ ago$/);
   assert.ok(!a.issues.some((i) => /falling/.test(i.text)));
+});
+
+test("once refreshes fail, time stops at the last read: a node does not fall silent because the page stopped reading", () => {
+  assert.deepEqual(layerClock(now, now + 60_000), { now: now + 60_000, stale: false });
+  assert.deepEqual(layerClock(now, now + LAYERS_STALE_MS + 1), { now, stale: true });
+  assert.deepEqual(layerClock(0, now), { now, stale: false }, "nothing read yet is not stale");
 });

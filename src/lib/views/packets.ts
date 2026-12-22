@@ -25,12 +25,12 @@ import { defineSelect, type SelectProps } from "@sierragridteam/design-system/li
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
 import {
   PATH_SWITCH_MAX, lastHopsDiffer, named,
-  ABOUT_DATA, CAVEAT, PACKET_KINDS, gatewayRows, isPacketHash, kindWords, linkRows, listCount, listEmpty, listEnd, packetClock, packetDay, packetFacts,
+  ABOUT_DATA, CAVEAT, PACKET_KINDS, gatewayRows, isPacketHash, kindWords, linkRows, listCount, periodList, listEmpty, listEnd, packetClock, packetDay, packetFacts,
   packetFailure, packetKey, packetReach, packetTitle, pathSteps, reporting,
   type Delivery, type ListState, type Packet, type PacketDetail, type PacketKind, type Read, type Step,
 } from "../mesh-packets";
 import { lastHopShare, type HeardFrom } from "../mesh-reach";
-import { countedHours, nobodyListened, periodDay, periodTitle, streamRhythm, type Rhythm } from "../mesh-rhythm";
+import { countedHours, periodDay, periodTitle, streamRhythm, type Rhythm } from "../mesh-rhythm";
 import { isEncrypted, packetItem, weekHeat } from "../mesh-parts";
 
 /**
@@ -244,13 +244,15 @@ export async function mount(ctx: Context) {
     const listState: ListState = { loading: s.loading, failed: s.failed, packets: s.packets, more: !!s.next, kind, from: s.from, stream: rep.state };
     const open = !!s.selected.packet;
     const rows = s.packets;
-    const unheard = period && s.week.state === "ready" && nobodyListened(from, to, s.week.value.hours, s.week.value.rhythm);
-    const total = s.packets.length.toLocaleString("en-US");
-    const count = period && !s.loading && !s.failed ? (unheard && !s.packets.length ? "No gateway was listening" : `${s.next ? "More than " : ""}${total} ${s.packets.length === 1 ? "packet" : "packets"}`) : "";
+    const week = s.week.state === "ready" ? s.week.value : undefined;
+    const said = period ? periodList({ from, to, answeredFrom: s.from, loading: s.loading, failed: s.failed, count: s.packets.length, more: !!s.next, kind, weekState: s.week.state,
+      hours: week?.hours.map((at, i) => ({ at, heard: week.rhythm.values[i] !== null, off: week.rhythm.off[i] })) }) : undefined;
+    // A period that ended before the record stopped is not touched by its having stopped.
+    const stopped = s.delivery.state === "ready" ? Date.parse(s.delivery.value.stream.lastReceivedAt ?? "") : NaN, warned = !!rep.warning && !(period && to <= stopped);
     let day = "";
     return html`
-      ${pageHero(period ? { title: periodTitle(from, to), lead: html`${[count, periodDay(from)].filter(Boolean).join(" · ")} · <a class="link-more" href=${packetsUrl(state)}>Latest packets</a>` } : { title: "Packets heard", lead: rep.line })}
-      ${rep.warning && !period ? html`<div class="packets-warning">${callout(rep.warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
+      ${pageHero(period ? { title: periodTitle(from, to), lead: html`${[said?.lead, periodDay(from)].filter(Boolean).join(" · ")} · <a class="link-more" href=${packetsUrl(state)}>Latest packets</a>` } : { title: "Packets heard", lead: rep.line })}
+      ${warned ? html`<div class="packets-warning">${callout(rep.warning, { tone: "brass", title: "The record is not current" })}</div>` : nothing}
       ${recordSection({ title: "The last seven days", level: 2, note: "broadcasts a minute", class: "packets-week" }, s.week.state === "ready"
         ? weekHeat({ label: "Broadcasts by hour", hours: s.week.value.hours, rhythm: s.week.value.rhythm, unit: "/min", state, narrow: s.narrow, selectedFrom: period ? from : undefined })
         : html`<p class="meta" role="status">${s.week.state === "failed" ? "The hourly record could not be read." : "Reading the week…"}</p>`)}
@@ -264,7 +266,7 @@ export async function mount(ctx: Context) {
           </form>
           <h2 id="packet-list-heading" class="sr-only" tabindex="-1">Packets, newest first</h2>
           <div class="browser-count">
-            <p id="packet-count" class="meta" role="status">${(unheard && !s.packets.length ? "" : listCount(listState))}</p>
+            <p id="packet-count" class="meta" role="status">${said ? said.line : listCount(listState)}</p>
             ${s.readAt && !period ? html`<button type="button" class="filter-reset" ?disabled=${s.refreshing || s.loadingMore} @click=${() => void refresh()}>${s.refreshing ? "Reading…" : "Check for newer"}</button>` : nothing}
           </div>
           ${s.loading && !s.packets.length ? html`<div aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(() => html`<div class="skeleton skeleton--row"></div>`)}</div>` : nothing}
@@ -275,7 +277,7 @@ export async function mount(ctx: Context) {
           })}</ol>` : nothing}
           ${s.failed && !s.packets.length ? html`<p><button class="btn btn--outline" data-retry>Try again</button></p>`
             : s.failed ? html`<p class="meta" role="status">Newer packets could not be read; the list is as of ${fmt(s.readAt)}.</p>` : nothing}
-          ${!s.loading && !s.failed && !s.packets.length ? (() => { const empty = unheard ? { title: "Not listening", text: "No gateway radio has a record of these hours, so what was sent is not known." } : period ? { title: "No packets listed", text: "None were recorded in this period." } : listEmpty(listState); return html`<div class="browser-empty"><h2>${empty.title}</h2><p>${empty.text}</p>${kind && !s.next ? moreLink(link({ packetKind: "" }), "Show every kind") : nothing}</div>`; })() : nothing}
+          ${!s.loading && !s.failed && !s.packets.length ? (() => { const empty = said?.empty ?? listEmpty(listState); return html`<div class="browser-empty"><h2>${empty.title}</h2><p>${empty.text}</p>${kind && !s.next ? moreLink(link({ packetKind: "" }), "Show every kind") : nothing}</div>`; })() : nothing}
           ${!s.loading && (s.packets.length || s.next) ? html`<sierra-load-more class="browser-pagination" .props=${{
             hasMore: !!s.next, loading: s.loadingMore, error: s.pageError || undefined,
             // After a step that found nothing, nothing more is read until the reader asks.

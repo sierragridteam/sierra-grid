@@ -30,11 +30,6 @@ export function streamRhythm(activity: { start: string; hours: number; receivers
   const at = new Map(activity.filter((a) => a.hours > 0 && a.receivers > 0).map((a) => [Date.parse(a.start), a.floodPackets / 60]));
   return { values: hours.map((h) => at.get(h) ?? null), off: hours.map((h) => !at.has(h) && h < rolledUpThrough) };
 }
-/** True when no hour of a period has a record: what was sent then is not known. */
-export const nobodyListened = (from: number, to: number, hours: number[], r: Rhythm) => {
-  const inside = hours.map((h, i) => ({ h, i })).filter((x) => x.h >= from && x.h < to);
-  return inside.length > 0 && inside.every((x) => r.off[x.i]);
-};
 
 /** Join neighbouring hours into spans of `size` (a phone has no room for 168 columns): the mean of what was recorded; off only when every hour was. */
 export function joinHours(rhythm: Rhythm, size: number): Rhythm {

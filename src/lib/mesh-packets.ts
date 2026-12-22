@@ -211,6 +211,36 @@ export function listEmpty(s: ListState): { title: string; text: string } {
   return { title: `No ${what} on record`, text: `None recorded ${since}.` };
 }
 
+/**
+ * The list of a period a chart's cell opened (or an old link names). "None" is
+ * said only where every hour of it was listened to and is still on record.
+ * `hours`: the week's hours and whether each has a record; undefined when the
+ * week was not read. `from` is where the window read starts, as answered: the
+ * service moves it up to where its record begins.
+ */
+export type PeriodState = { from: number; to: number; answeredFrom: string | null; loading: boolean; failed: boolean; count: number; more: boolean; kind: PacketKind | ""; hours?: { at: number; heard: boolean; off: boolean }[]; weekState: "loading" | "failed" | "ready" };
+export function periodList(s: PeriodState): { lead: string; line: string; empty: { title: string; text: string } } {
+  const none = { title: "", text: "" }, what = s.kind ? kindWords(s.kind).plural : "packets", single = SINGULAR[what] ?? what;
+  if (s.failed && !s.count) return { lead: "", line: "The packet record could not be read.", empty: none };
+  if (s.loading && !s.count) return { lead: "", line: "Reading the packet record…", empty: none };
+  const start = ms(s.answeredFrom), cut = Number.isFinite(start) && start > s.from;
+  const since = cut && start < s.to ? `On record from ${dayAndMinute(start)}` : "";
+  if (s.count) {
+    const n = s.count.toLocaleString("en-US");
+    return { lead: `${s.more ? "More than " : ""}${n} ${s.count === 1 ? single : what}`, line: [s.more ? `The ${n} newest of this period` : "", since].filter(Boolean).join(" · "), empty: none };
+  }
+  if (s.more) return { lead: "", line: "", empty: { title: `No ${what} found so far`, text: "Older packets in this period have not been read." } };
+  if (cut && start >= s.to) return { lead: "No longer on record", line: "", empty: { title: "No longer on record", text: `The packet record starts ${dayAndMinute(start)}.` } };
+  const unknown = (text: string) => ({ lead: "", line: since, empty: { title: `No ${what} listed`, text } });
+  if (s.weekState === "loading") return unknown("Checking whether a gateway was listening…");
+  if (s.weekState === "failed" || !s.hours) return unknown("Whether a gateway was listening could not be read: not “none sent”.");
+  const inside = s.hours.filter((h) => h.at >= s.from && h.at < s.to), whole = inside.length >= Math.ceil((s.to - s.from) / HOUR);
+  if (whole && inside.every((h) => h.off)) return { lead: "No gateway was listening", line: "", empty: { title: "Not listening", text: "No gateway radio has a record of these hours, so what was sent is not known." } };
+  if (!whole || cut) return unknown("Whether a gateway was listening for all of this period is not known.");
+  if (!inside.every((h) => h.heard)) return unknown("None were recorded in the hours a gateway was listening.");
+  return { lead: `No ${what}`, line: "", empty: { title: `No ${what} on record`, text: "None were recorded in this period." } };
+}
+
 // ---- One packet ------------------------------------------------------------
 
 /**

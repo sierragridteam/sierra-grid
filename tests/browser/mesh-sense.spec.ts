@@ -139,3 +139,24 @@ test("on a phone nothing runs past the screen and a cell is wide enough to press
   await page.goto("/mesh/packets/");
   await expect(page.locator("#packet-rows .packet-item").first()).toBeVisible({ timeout: 30000 }); await fits(page);
 });
+
+test("a period the record no longer holds is said to be that, never empty", async ({ page }) => {
+  await page.goto("/mesh/packets/?from=2026-11-01T10:00:00.000Z&to=2026-11-01T11:00:00.000Z");
+  await expect(page.locator(".packets-browser .browser-empty h2")).toHaveText("No longer on record", { timeout: 30000 });
+  await expect(page.locator("#content")).not.toContainText("None were recorded");
+});
+
+test("Mesh: readings that could not be read are not called missing, and no recorded hour is drawn as not listening", async ({ page }) => {
+  await page.route((url) => /\/mesh\/(telemetry|delivery)/.test(url.pathname), (route) => route.fulfill({ status: 500, json: { code: 13, message: "no" } }));
+  await page.goto("/mesh/");
+  await expect(page.locator("#mesh-week")).toContainText("The week could not be read.", { timeout: 60000 });
+  await expect(page.locator("#mesh-week")).not.toContainText("No readings");
+  await expect(page.locator(".mesh-kpis")).not.toContainText("no gateway record");
+});
+
+test("a radio that could not be read is not said to be off the record", async ({ page }) => {
+  await page.route((url) => /\/api\/v1\/(events\/|mesh\/delivery)/.test(url.pathname), (route) => route.fulfill({ status: 500, json: { code: 13, message: "no" } }));
+  await page.goto(`/mesh/node/?node=${"ab".repeat(32)}`);
+  await expect(page.locator("#content")).toContainText("This radio could not be read", { timeout: 60000 });
+  await expect(page.locator("#content")).not.toContainText("not on record");
+});

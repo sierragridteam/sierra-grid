@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ABOUT, ABOUT_DATA, CAVEAT, PACKET_KINDS, TITLE_MAX, gatewayRows, hopWords, hopsText, isPacketHash, kindWords, linkRows, listCount, listEmpty, listEnd, mostHopsText, packetClock, packetDay,
-  packetFacts, packetFailure, lastHopsDiffer, named, packetKey, packetReach, packetTitle, pathSteps, reporting, signalShort, signalText, STREAM_STALE_MS,
+  packetFacts, packetFailure, lastHopsDiffer, named, packetKey, packetReach, periodList, packetTitle, pathSteps, reporting, signalShort, signalText, STREAM_STALE_MS,
 } from "../src/lib/mesh-packets.ts";
 
 const now = Date.parse("2026-12-10T20:35:00Z");
@@ -273,4 +273,24 @@ test("the last hop is a column only when the gateways' copies came in over diffe
   assert.equal(lastHopsDiffer(d([copy(a, [hop("7f", 0), hop("e1", 2)]), copy(b, [hop("e1", 2)])])), false);
   assert.equal(lastHopsDiffer(d([copy(a, [hop("e1", 2)]), copy(b, [hop("7f", 0)])])), true);
   assert.equal(lastHopsDiffer(d([copy(a, [hop("e1", 2)]), copy(b, [])])), true, "one came direct");
+});
+
+test("a period's list says none only where every hour of it was listened to and is still kept", () => {
+  const H = 3_600_000, from = Date.parse("2026-12-10T10:00:00Z"), to = from + H;
+  const s = (over = {}) => periodList({ from, to, answeredFrom: new Date(from).toISOString(), loading: false, failed: false, count: 0, more: false, kind: "", weekState: "ready", hours: [{ at: from, heard: true, off: false }], ...over });
+  assert.equal(s().empty.text, "None were recorded in this period.");
+  assert.equal(s({ kind: "RADIO_CHECK" }).empty.title, "No radio checks on record");
+  // Past what is kept: the service moves the start up beyond the period.
+  assert.equal(s({ answeredFrom: "2026-12-15T20:35:19Z", hours: [] }).empty.title, "No longer on record");
+  assert.equal(s({ hours: [{ at: from, heard: false, off: true }] }).lead, "No gateway was listening");
+  // Not read, still being read, or not added up yet: nothing is concluded.
+  for (const over of [{ weekState: "failed", hours: undefined }, { weekState: "loading", hours: undefined }, { hours: [] }, { to: to + H }, { answeredFrom: new Date(from + H / 2).toISOString() }]) {
+    const r = s(over);
+    assert.equal(r.lead, ""); assert.doesNotMatch(r.empty.text, /None were recorded in this period/);
+  }
+  assert.equal(s({ to: to + H, hours: [{ at: from, heard: true, off: false }, { at: to, heard: false, off: true }] }).empty.text, "None were recorded in the hours a gateway was listening.");
+  // A count is of the period, never of everything since.
+  assert.deepEqual([s({ count: 151 }).lead, s({ count: 151 }).line], ["151 packets", ""]);
+  assert.deepEqual([s({ count: 500, more: true }).lead, s({ count: 500, more: true }).line], ["More than 500 packets", "The 500 newest of this period"]);
+  assert.equal(s({ failed: true }).lead, "");
 });

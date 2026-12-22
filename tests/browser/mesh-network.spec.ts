@@ -63,7 +63,7 @@ test("readings that cannot be read are said on the node's page", async ({ page }
   await page.route("https://data.sierragridteam.org/api/v1/mesh/telemetry*", route => route.abort());
   await page.route("https://data.sierragridteam.org/api/v1/mesh/delivery*", route => route.abort());
   await page.goto(href!); await ready(page);
-  await expect(page.locator(".record__lead")).toContainText("Its readings could not be loaded.", { timeout: 30000 });
+  await expect(page.locator(".record__lead")).toContainText("Its hourly record could not be read.", { timeout: 30000 });
 });
 
 

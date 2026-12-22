@@ -33,7 +33,7 @@ import type { V1MeshTelemetryArchive } from "@sierragridteam/sdk";
 
 const HOUR = 3_600_000, DAYS = 7;
 const NEIGHBOURS_SHOWN = 8;
-type Got<T> = { state: "loading" } | { state: "failed" } | { state: "ready"; value: T };
+type Got<T> = { state: "loading" } | { state: "failed"; missing?: boolean } | { state: "ready"; value: T };
 type Page = {
   report: Got<Report>; archive: Got<V1MeshTelemetryArchive>; links: Got<NodeLinks>; delivery: Got<HourlyDelivery & Delivery>;
   hears: Answer<HeardFrom>; heardBy: Answer<ReachOf>; packets: Got<Packet[]>; days: 1 | 7; narrow: boolean; now: number;
@@ -50,7 +50,7 @@ export async function mount(ctx: Context) {
   phone.addEventListener("change", () => store.set({ narrow: phone.matches }), { signal });
   const read = <K extends "report" | "archive" | "links" | "delivery" | "packets">(name: K, get: () => Promise<unknown>) =>
     get().then((value) => { if (!signal.aborted) store.set({ [name]: { state: "ready", value }, now: Date.now() } as unknown as Partial<Page>); },
-      () => { if (!signal.aborted) store.set({ [name]: { state: "failed" } } as unknown as Partial<Page>); });
+      (error) => { if (!signal.aborted) store.set({ [name]: { state: "failed", missing: Number((error as { status?: unknown } | null)?.status) === 404 } } as unknown as Partial<Page>); });
   const sleep = (ms: number) => new Promise<void>((done) => { const timer = setTimeout(done, ms); signal.addEventListener("abort", () => { clearTimeout(timer); done(); }, { once: true }); });
   const waited = <T,>(name: "hears" | "heardBy", get: () => Promise<T>) => readWithRetry(get, { sleep, aborted: () => signal.aborted, onWait: (waiting) => { if (!signal.aborted) store.set({ [name]: { state: "loading", waiting } } as Partial<Page>); } });
   const hoursEnd = Math.floor(Date.now() / HOUR) * HOUR, whole = Array.from({ length: DAYS * 24 }, (_, i) => hoursEnd - (DAYS * 24 - i) * HOUR);
@@ -60,6 +60,8 @@ export async function mount(ctx: Context) {
     const report = s.report.state === "ready" ? s.report.value : undefined, m = report?.mesh as Record<string, any> | undefined;
     const receiver = s.delivery.state === "ready" ? s.delivery.value.receivers.find((r) => nodeKey(r.id) === key) : undefined;
     const rep = reporting(s.delivery.state === "ready" ? { state: "ready", value: s.delivery.value } : s.delivery, s.now);
+    // A companion is what a gateway is; until the record says whether this one listens, its silence is not judged.
+    const unsure = !receiver && s.delivery.state !== "ready" && /companion/i.test(m?.nodeType ?? "");
     const listening = rep.radios.some((r) => nodeKey(r.id) === key);
     const hears = s.hears.state === "ready" ? heardFromView(s.hears.value, placeIndex([])).find((g) => nodeKey(g.id) === key) : undefined;
     const name = nameText(m?.name) || nameText(receiver?.name) || (report?.headline ?? "").replace(/\s*\(companion\)$/i, "") || `Radio ${key.slice(0, 6)}`;
@@ -83,9 +85,9 @@ export async function mount(ctx: Context) {
       if (values.some((v) => v !== null)) rhythm = { values, off: values.map(() => false) };
     }
     const around = s.links.state === "ready" ? neighbours(key, s.links.value, at) : [];
-    return { report, m, receiver, rep, listening, hears, name, at, node, archive, archives, rhythm, around, hours, active: lastActive(node, s.now),
+    return { report, m, receiver, unsure, rep, listening, hears, name, at, node, archive, archives, rhythm, around, hours, active: lastActive(node, s.now),
       // A gateway heard packets, or a link names it: silence on the air is not a fault for a radio that listens.
-      issues: !report ? [] : receiver ? attention([node], archives, s.now).flatMap((a) => a.issues).filter((i) => !/on the mesh|no activity/i.test(i.text)) : attention([node], archives, s.now).flatMap((a) => a.issues) };
+      issues: !report ? [] : receiver || unsure ? attention([node], archives, s.now).flatMap((a) => a.issues).filter((i) => !/^(Silent|Quiet) on the mesh|^No activity/.test(i.text)) : attention([node], archives, s.now).flatMap((a) => a.issues) };
   }
   const link = (k: string, text: string) => html`<a href=${nodeUrl(state, k)}><bdi>${text}</bdi></a>`;
   const words = (g: { state: string }, what: string) => html`<p class="meta" role="status">${g.state === "failed" ? `${what} could not be read.` : `Reading ${what[0].toLowerCase()}${what.slice(1)}…`}</p>`;
@@ -97,11 +99,14 @@ export async function mount(ctx: Context) {
   region($("content"), store, (s) => {
     const d = derived(s);
     if (s.report.state === "failed" && s.delivery.state !== "loading" && !d.receiver)
-      return callout(html`Grid has no record of a radio with this key, or it could not be read. ${moreLink(viewFor("node").path, "All nodes")}`, { tone: "brass", title: "This radio is not on record" });
+      return s.report.missing && s.delivery.state === "ready"
+        ? callout(html`Grid has no record of a radio with this key. ${moreLink(viewFor("node").path, "All nodes")}`, { tone: "brass", title: "This radio is not on record" })
+        : callout(html`The service did not answer, so nothing is known of it here. <button type="button" class="btn btn--outline btn--sm" data-retry>Try again</button> ${moreLink(viewFor("node").path, "All nodes")}`, { tone: "brass", title: "This radio could not be read" });
     const gateway = !!d.receiver, last = d.receiver?.lastHeardHour ? Date.parse(d.receiver.lastHeardHour) : NaN;
     const state_ = gateway
       ? d.rep.state !== "current" ? { label: "Not known", tone: "muted" as const } : d.listening ? { label: "Listening", tone: "ok" as const } : { label: "Not listening", tone: "alarm" as const }
-      : d.active === undefined ? { label: s.report.state === "loading" ? "Reading" : "Not heard", tone: "muted" as const } : s.now - d.active <= HOUR ? { label: "Active", tone: "ok" as const } : s.now - d.active <= 12 * HOUR ? { label: "Heard today", tone: "ok" as const } : { label: "Quiet", tone: "elevated" as const };
+      : d.unsure ? { label: s.delivery.state === "loading" ? "Reading" : "Not known", tone: "muted" as const }
+      : d.active === undefined ? { label: s.report.state === "loading" ? "Reading" : s.report.state === "failed" ? "Not known" : "Not heard", tone: "muted" as const } : s.now - d.active <= HOUR ? { label: "Active", tone: "ok" as const } : s.now - d.active <= 12 * HOUR ? { label: "Heard today", tone: "ok" as const } : { label: "Quiet", tone: "elevated" as const };
     const battery = d.archive ? telemetrySeries(d.archive, "batteryVolts") : undefined;
     const lastBattery = battery?.points.filter((p) => p.value !== null).at(-1), volts = lastBattery?.value ?? d.node.admin?.batteryVolts ?? undefined;
     const voltsAt = lastBattery?.time ?? d.node.admin?.lastSuccessAt;
@@ -109,10 +114,10 @@ export async function mount(ctx: Context) {
     const near = d.around.filter((n) => (n.distanceKm ?? Infinity) <= 40).length;
     const facts = html`
       ${gateway
-        ? html`${stat({ label: "Heard · 24 h", value: d.hears ? d.hears.packets.toLocaleString("en-US") : s.hears.state === "ready" ? "—" : "…", sub: d.listening ? "packets" : Number.isFinite(last) ? `last record ${fmt(last)}` : "no record", ...(d.listening ? { href: packetsUrl(state), actionLabel: "Packets heard" } : {}) })}
-          ${stat({ label: "Hears directly", value: d.hears ? String(d.hears.nodes.length) : s.hears.state === "ready" ? "—" : "…", sub: d.hears ? "named repeaters" : "not known", ...(d.hears ? { href: "#neighbours", actionLabel: "Repeaters it hears" } : {}) })}`
+        ? html`${stat({ label: "Heard · 24 h", value: d.hears ? d.hears.packets.toLocaleString("en-US") : s.hears.state === "loading" ? "…" : "—", sub: d.listening ? "packets" : Number.isFinite(last) ? `last record ${fmt(last)}` : "no record", ...(d.listening ? { href: packetsUrl(state), actionLabel: "Packets heard" } : {}) })}
+          ${stat({ label: "Hears directly", value: d.hears ? String(d.hears.nodes.length) : s.hears.state === "loading" ? "…" : "—", sub: d.hears ? "named repeaters" : "not known", ...(d.hears ? { href: "#neighbours", actionLabel: "Repeaters it hears" } : {}) })}`
         : html`${stat({ label: "Last active", value: d.active === undefined ? "—" : ageText(s.now - d.active), sub: d.active === undefined ? "nothing heard on record" : "ago on the mesh" })}
-          ${stat({ label: "Links · 72 h", value: s.links.state === "ready" ? String(d.around.length) : "…", sub: s.links.state === "ready" ? `${near} within 40 km` : "", ...(d.around.length ? { href: "#neighbours", actionLabel: "Its neighbors" } : {}) })}`}
+          ${stat({ label: "Links · 72 h", value: s.links.state === "ready" ? String(d.around.length) : s.links.state === "failed" ? "—" : "…", sub: s.links.state === "ready" ? `${near} within 40 km` : s.links.state === "failed" ? "could not be read" : "", ...(d.around.length ? { href: "#neighbours", actionLabel: "Its neighbors" } : {}) })}`}
       ${pace?.latest !== undefined ? stat({ label: "Pace", value: `${pace.latest.toFixed(0)}/min`, sub: pace.text }) : nothing}
       ${volts !== undefined && volts !== null ? stat({ label: "Battery", value: `${volts.toFixed(2)} V`, sub: voltsAt ? `read ${ageText(s.now - voltsAt)} ago` : "" }) : nothing}`;
     const hasMap = d.at ? true : !!d.hears?.nodes.length;
@@ -128,7 +133,7 @@ export async function mount(ctx: Context) {
         ? recordSection({ title: "Its week", level: 2, note: gateway ? "packets heard, by hour" : "packets received, by hour", id: "week" },
             weekHeat({ label: `${d.name}, packets by hour`, hours: d.hours, rhythm: d.rhythm, unit: "/min", state, narrow: s.narrow }))
         : s.archive.state === "loading" || s.delivery.state === "loading" ? recordSection({ title: "Its week", level: 2 }, words({ state: "loading" }, "Its week"))
-        : recordSection({ title: "Its week", level: 2 }, html`<p class="meta">${s.archive.state === "failed" && s.delivery.state === "failed" ? "Its readings could not be loaded." : "No monitor counts this radio's packets, so there is no hourly record."}</p>`),
+        : recordSection({ title: "Its week", level: 2 }, html`<p class="meta">${s.archive.state === "failed" || s.delivery.state === "failed" ? "Its hourly record could not be read." : "No monitor counts this radio's packets, so there is no hourly record."}</p>`),
       main: html`
         ${recordSection({ title: gateway ? "What it hears" : "Neighbors", level: 2, id: "neighbours", note: gateway ? (s.hears.state === "ready" ? windowText(s.hears.value) : "") : "last 72 h" }, html`
           ${hasMap ? html`<div id="node-map"></div>` : nothing}
@@ -217,7 +222,9 @@ export async function mount(ctx: Context) {
   let placed = new Map<string, [number, number]>();
   const positions = (_: Page) => placed;
 
-  const paintTitle = () => { document.title = document.title.replace(/^[^|·]*(?=[|·])/, `${derived(store.get()).name} `); };
+  // The name is a stranger's text: only the site's own ending is kept from the title there is.
+  const ending = document.title.slice(document.title.lastIndexOf("·"));
+  const paintTitle = () => { document.title = `${derived(store.get()).name} ${ending}`; };
   store.subscribe(paintTitle, { signal });
   ctx.root.addEventListener("grid:trail", paintTitle, { signal });
 
@@ -237,4 +244,8 @@ export async function mount(ctx: Context) {
       store.set({ now: Date.now() });
     }, () => {});
   });
+  // Kept up while it is open: "Active" and "Listening" are about now. A refresh that fails keeps what was read, with its time.
+  const again = (name: "report" | "delivery", get: () => Promise<unknown>) => { if (!document.hidden) void get().then((value) => { if (!signal.aborted) store.set({ [name]: { state: "ready", value }, ...(name === "report" ? { now: Date.now() } : {}) } as unknown as Partial<Page>); }, () => {}); };
+  const timers = [setInterval(() => again("report", () => data(client.getEvent(id))), 60_000), setInterval(() => again("delivery", () => data(client.getMeshDelivery({ bucket: "HOUR", from, to }, { signal }))), 600_000)];
+  signal.addEventListener("abort", () => timers.forEach(clearInterval));
 }

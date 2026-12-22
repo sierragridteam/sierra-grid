@@ -20,7 +20,7 @@ import { loadFleetArchives } from "../fleet";
 import { telemetrySeries, type TelemetryMetric } from "../mesh-telemetry";
 import {
   ageText, attention, errorRateRows, heatmapRows, hourBuckets, lastActive, linkedToday, linkLook,
-  nodeTone, readLayers, type MeshLink, type MeshNode,
+  layerClock, nodeTone, readLayers, type MeshLink, type MeshNode,
 } from "../mesh-fleet";
 import { regionTimeZone } from "../time";
 import { nodeKey } from "../mesh-reach";
@@ -44,9 +44,15 @@ const patterns: { id: Pattern; label: string; unit: string; decimals: number; co
 type State = {
   nodes: MeshNode[]; links: MeshLink[]; generatedAt: number; error: string;
   archives: Map<string, V1MeshTelemetryArchive>; archivesLoading: boolean;
+  /** Nodes whose readings could not be loaded: not the same as nodes without any. */
+  archivesFailed: Set<string>;
+  /** When the layers were last read; `now` stops there once refreshes fail (`layerClock`). */
+  readAt: number; stale: boolean; sourceStale: boolean;
   delivery: HourlyDelivery & Delivery | null; deliveryFailed: boolean;
+  /** Where the hours asked for start: an hour before it was not asked about, so it is not drawn. */
+  deliveryFrom: number;
   /** The newest packets, newest first. */
-  arriving: Packet[]; arrivingState: "loading" | "ready" | "failed";
+  arriving: Packet[]; arrivingState: "loading" | "ready" | "failed"; arrivingAt: number;
   pattern: Pattern; narrow: boolean; now: number;
 };
 
@@ -54,28 +60,41 @@ export async function mountNetwork(ctx: Context) {
   const { client, state, $, signal } = ctx;
   const href = (key: string) => nodeUrl(state, key), nodes = viewFor("node").path;
   const phone = matchMedia("(max-width: 700px)");
-  const store = createStore<State>({ nodes: [], links: [], generatedAt: 0, error: "", archives: new Map(), archivesLoading: true, delivery: null, deliveryFailed: false, arriving: [], arrivingState: "loading", pattern: "activity", narrow: phone.matches, now: Date.now() });
+  const store = createStore<State>({ nodes: [], links: [], generatedAt: 0, error: "", archives: new Map(), archivesLoading: true, archivesFailed: new Set(), readAt: 0, stale: false, sourceStale: false, delivery: null, deliveryFailed: false, deliveryFrom: 0, arriving: [], arrivingState: "loading", arrivingAt: 0, pattern: "activity", narrow: phone.matches, now: Date.now() });
   phone.addEventListener("change", () => store.set({ narrow: phone.matches }), { signal });
 
+  const tick = () => { const c = layerClock(store.get().readAt, Date.now()); store.set(c); };
+  let askedWeek = false;
   async function loadLayers() {
     const [nodeLayer, linkLayer] = await Promise.allSettled([data(client.getMapLayer(state.place, "mesh_node")), data(client.getMapLayer(state.place, "mesh_link"))]);
     if (signal.aborted) return;
     if (nodeLayer.status === "rejected") { if (!store.get().nodes.length) store.set({ error: "Mesh nodes could not load." }); return; }
     const { nodes, links } = readLayers(nodeLayer.value, linkLayer.status === "fulfilled" ? linkLayer.value : null);
-    store.set({ nodes, links, generatedAt: ms(nodeLayer.value.metadata.generatedAt), error: linkLayer.status === "rejected" ? "Connections could not load; nodes are shown." : "", now: Date.now() });
+    store.set({ nodes, links, generatedAt: ms(nodeLayer.value.metadata.generatedAt), readAt: Date.now(), stale: false, sourceStale: nodeLayer.value.metadata.sourceStatus !== "OK", error: linkLayer.status === "rejected" ? "Connections could not load; nodes are shown." : "", now: Date.now() });
+    if (!askedWeek) { askedWeek = true; loadWeek(); }
+  }
+  // A week of readings per monitored radio, after the map.
+  function loadWeek() {
+    const monitored = store.get().nodes.filter((n) => n.inRegion && n.admin);
+    const to = new Date(), from = new Date(to.getTime() - DAYS * 24 * HOUR);
+    void loadFleetArchives(monitored.map((n) => ({ key: n.key, name: n.name })), (node) => data(client.getMeshTelemetry({ node: node.key, from: from.toISOString(), to: to.toISOString() })))
+      .then((results) => {
+        if (signal.aborted) return;
+        store.set({ archives: new Map(results.flatMap((r) => (r.status === "fulfilled" ? [[r.node.key, r.archive] as const] : []))), archivesLoading: false, archivesFailed: new Set(results.flatMap((r) => (r.status === "rejected" ? [r.node.key] : []))) });
+      });
   }
   async function loadDelivery() {
     const to = Math.floor(Date.now() / HOUR) * HOUR;
     try {
       const d = await data(client.getMeshDelivery({ bucket: "HOUR", from: new Date(to - DAYS * 24 * HOUR).toISOString(), to: new Date(to).toISOString() }, { signal }));
-      if (!signal.aborted) store.set({ delivery: d as unknown as HourlyDelivery & Delivery, deliveryFailed: false });
+      if (!signal.aborted) store.set({ delivery: d as unknown as HourlyDelivery & Delivery, deliveryFailed: false, deliveryFrom: to - DAYS * 24 * HOUR });
     } catch { if (!signal.aborted && !store.get().delivery) store.set({ deliveryFailed: true }); }
   }
   async function loadArriving() {
     try {
       const r = await data(client.listMeshPackets({ limit: ARRIVING_SHOWN }, { signal }));
-      if (!signal.aborted) store.set({ arriving: r.packets as Packet[], arrivingState: "ready", now: Date.now() });
-    } catch { if (!signal.aborted && !store.get().arriving.length) store.set({ arrivingState: "failed" }); }
+      if (!signal.aborted) store.set({ arriving: r.packets as Packet[], arrivingState: "ready", arrivingAt: Date.now() });
+    } catch { if (!signal.aborted) store.set({ arrivingState: "failed" }); }
   }
 
   $("content").innerHTML = `<div id="mesh-page"></div>`;
@@ -86,21 +105,24 @@ export async function mountNetwork(ctx: Context) {
     const beyond = new Set(touching.flatMap((l) => [l.a, l.b]).filter((k) => !keys.has(k)));
     const live = regional.filter((n) => { const t = lastActive(n, s.now); return t !== undefined && s.now - t <= HOUR; });
     const lastRelay = Math.max(...regional.map((n) => n.lastRelayedAt ?? -Infinity).filter((t) => t <= s.now));
-        const rep = reporting(s.delivery ? { state: "ready", value: s.delivery } : s.deliveryFailed ? { state: "failed" } : { state: "loading" }, s.now);
+    const rep = reporting(s.delivery ? { state: "ready", value: s.delivery } : s.deliveryFailed ? { state: "failed" } : { state: "loading" }, Date.now());
     const gateways = s.delivery?.receivers ?? [];
     const through = ms(s.delivery?.stream.rolledUpThrough);
-    const counted = countedHours(through, DAYS), buckets = counted.length ? counted : hourBuckets(s.now, DAYS);
+    const counted = countedHours(through, DAYS).filter((t) => t >= s.deliveryFrom), buckets = counted.length ? counted : hourBuckets(s.now, DAYS);
     // How active: the busiest listening gateway's own pace against its own week. Gateways hear the same packets, so they are never added up.
     const paces = gateways.filter((g) => rep.radios.some((r) => r.id === g.id)).map((g) => against(gatewayRhythm(g, buckets, through).values)).sort((a, b) => (b.latest ?? 0) - (a.latest ?? 0));
     const pace = paces[0];
+    // Activity is concluded only from a current read of a current source.
+    const current = !s.stale && !s.sourceStale;
     return html`
-      ${pageHero({ kicker: "Mesh network · Ebbetts Pass", title: meshTitle(live.length, regional.length),
-        lead: html`<span class="mesh-live">${Number.isFinite(lastRelay) ? html`<span class="live-dot" aria-hidden="true"></span><span>Last packet relayed ${ageText(s.now - lastRelay)} ago</span>` : s.error ? "Activity is not known." : "Reading the mesh…"}</span>` })}
+      ${pageHero({ kicker: "Mesh network · Ebbetts Pass", title: meshTitle(live.length, current ? regional.length : 0),
+        lead: html`<span class="mesh-live">${!current ? "How active it is now is not known." : Number.isFinite(lastRelay) ? html`<span class="live-dot" aria-hidden="true"></span><span>Last packet relayed ${ageText(s.now - lastRelay)} ago</span>` : s.error ? "Activity is not known." : "Reading the mesh…"}</span>` })}
       ${s.error ? html`<p class="callout">${s.error}</p>` : nothing}
+      ${current ? nothing : html`<p class="callout">${s.stale ? `Newer readings could not be loaded. Nodes and links are as of ${fmt(s.readAt)}.` : "The mesh source is not current: nodes and links may be out of date."}</p>`}
       <div class="stats stats--compact mesh-kpis">
         ${stat({ label: "Nodes here", value: String(regional.length || "—"), sub: "on the corridor", href: nodes, actionLabel: "Every node here" })}
         ${stat({ label: "Reaches", value: String(beyond.size || "—"), sub: `nodes beyond, over ${touching.length} links`, href: `${nodes}#beyond`, actionLabel: "The nodes beyond" })}
-        ${stat({ label: "Pace", value: pace?.latest !== undefined ? `${pace.latest.toFixed(0)}/min` : rep.state === "loading" ? "…" : "—", sub: pace?.text ? `packets, ${pace.text}` : rep.state === "loading" ? "" : "no gateway record", href: packetsUrl(state), actionLabel: "Packets heard" })}
+        ${stat({ label: "Pace", value: pace?.latest !== undefined ? `${pace.latest.toFixed(0)}/min` : rep.state === "loading" ? "…" : "—", sub: pace?.text ? `packets, ${pace.text}` : rep.state === "loading" ? "" : rep.state === "unknown" ? "the record could not be read" : "no gateway record", href: packetsUrl(state), actionLabel: "Packets heard" })}
         ${stat({ label: "Gateways listening", value: rep.state === "current" ? `${rep.radios.length} of ${gateways.length}` : rep.state === "loading" ? "…" : "Not known", sub: rep.radios.map((r) => short(r.name)).join(", ") || " ", ...(rep.radios.length === 1 ? { href: href(nodeKey(rep.radios[0].id)), actionLabel: `What ${rep.radios[0].name} hears` } : { href: "#mesh-week", actionLabel: "Every gateway's week" }) })}
       </div>
       <div class="columns columns--wide-narrow mesh-now">
@@ -116,7 +138,7 @@ export async function mountNetwork(ctx: Context) {
           <div id="mesh-network-map"></div>
         </section>
         ${card({ variant: "panel", title: "Arriving now", as: "section", class: "mesh-arriving", footer: html`${moreLink(packetsUrl(state), "All packets")} ${moreLink(stateUrl({ ...changeView({ ...state, timeExplicit: false }, "messages"), node: "", compare: "" }), "Messages")}` },
-          s.arriving.length ? html`<div class="feed" data-nosnippet>${repeat(s.arriving, packetKey, (p) => packetItem(p, state))}</div>`
+          s.arriving.length ? html`<div class="feed" data-nosnippet>${repeat(s.arriving, packetKey, (p) => packetItem(p, state))}</div>${s.arrivingState === "failed" ? html`<p class="meta" role="status">Newer packets could not be read; these are as of ${fmt(s.arrivingAt)}.</p>` : rep.warning ? html`<p class="meta" role="status">${rep.warning}</p>` : nothing}`
           : html`<p class="meta" role="status">${s.arrivingState === "loading" ? "Reading the latest packets…" : s.arrivingState === "failed" ? "The latest packets could not be read." : "No packets listed."}</p>`)}
       </div>
       ${weekPanel(s, regional, buckets, through, href, (a, b) => packetsUrl(state, a, b), (pattern) => store.set({ pattern }))}
@@ -182,16 +204,9 @@ export async function mountNetwork(ctx: Context) {
   // Left during the first load: start nothing that would outlive the page.
   if (signal.aborted) return;
   void loadDelivery(); void loadArriving();
-  // A week of readings per monitored radio, after the map.
-  const monitored = store.get().nodes.filter((n) => n.inRegion && n.admin);
-  const to = new Date(), from = new Date(to.getTime() - DAYS * 24 * HOUR);
-  void loadFleetArchives(monitored.map((n) => ({ key: n.key, name: n.name })), (node) => data(client.getMeshTelemetry({ node: node.key, from: from.toISOString(), to: to.toISOString() })))
-    .then((results) => {
-      if (signal.aborted) return;
-      store.set({ archives: new Map(results.flatMap((r) => (r.status === "fulfilled" ? [[r.node.key, r.archive] as const] : []))), archivesLoading: false, now: Date.now() });
-    });
+  if (location.hash === "#mesh-week") requestAnimationFrame(() => document.getElementById("mesh-week")?.scrollIntoView({ block: "start" }));
   const timers = [
-    setInterval(() => store.set({ now: Date.now() }), 10_000),
+    setInterval(tick, 10_000),
     setInterval(() => void loadLayers(), REFRESH_MS),
     setInterval(() => { if (!document.hidden) void loadArriving(); }, ARRIVING_MS),
     setInterval(() => void loadDelivery(), 10 * REFRESH_MS),
@@ -216,9 +231,11 @@ function weekPanel(s: State, regional: MeshNode[], buckets: number[], through: n
     ...(pattern.id === "activity" ? gateways.map((g) => ({ key: nodeKey(g.id), name: g.name, group: "Gateways", rhythm: gatewayRhythm(g, buckets, through) })) : []),
     ...measured.filter((r) => pattern.id !== "activity" || !listed.has(r.node.key)).map((r) => ({ key: r.node.key, name: r.node.name, group: pattern.id === "activity" ? "Repeaters" : "", rhythm: blank(r.values) })),
   ];
-  const without = regional.filter((n) => !rows.some((r) => r.key === n.key)).sort((a, b) => a.name.localeCompare(b.name));
+  const without = regional.filter((n) => !rows.some((r) => r.key === n.key) && !s.archivesFailed.has(n.key)).sort((a, b) => a.name.localeCompare(b.name));
+  const unread = regional.filter((n) => s.archivesFailed.has(n.key) && !rows.some((r) => r.key === n.key)), recordFailed = pattern.id === "activity" && s.deliveryFailed;
   // A gateway counts a packet once, a repeater every copy it receives: each has its own scale.
   const groups = [...new Set(rows.map((r) => r.group))].map((name) => ({ name, rows: rows.filter((r) => r.group === name) }));
+  const named = (list: MeshNode[]) => list.map((n, i) => html`${i ? " · " : ""}<a href=${href(n.key)}>${short(n.name)}</a>`);
   const size = s.narrow ? NARROW_HOURS : 1;
   const starts = buckets.filter((_, i) => i % size === 0);
   const day = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, weekday: "short" }), hour = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, hour: "numeric", hourCycle: "h23" });
@@ -229,14 +246,16 @@ function weekPanel(s: State, regional: MeshNode[], buckets: number[], through: n
         columns: starts.map((t) => ({ label: fmt(t), tick: i === groups.length - 1 && Number(hour.format(t)) % 24 < size ? day.format(t) : undefined, href: packets(t, t + size * HOUR) })),
         rows: g.rows.map((r) => { const joined = joinHours(r.rhythm, size); return { label: short(r.name), href: href(r.key), group: g.name || undefined, values: joined.values, off: joined.off, note: alarm.has(r.key) ? "●" : undefined }; }),
         unit: pattern.unit, decimals: pattern.decimals, color: pattern.color, legend: pattern.legend, offLabel: "not listening",
-      })) : html`<p class="meta" role="status">${s.archivesLoading ? "Reading the week…" : "No readings in the last seven days."}</p>`}
-      ${without.length && !s.archivesLoading ? html`<p class="meta mesh-without">No hourly record: ${without.map((n, i) => html`${i ? " · " : ""}<a href=${href(n.key)}>${short(n.name)}</a>`)}</p>` : nothing}`);
+      })) : html`<p class="meta" role="status">${s.archivesLoading ? "Reading the week…" : unread.length || recordFailed ? "The week could not be read." : "No readings in the last seven days."}</p>`}
+      ${recordFailed && rows.length ? html`<p class="meta" role="status">The gateways' record could not be read.</p>` : nothing}
+      ${unread.length ? html`<p class="meta mesh-without">Could not be read: ${named(unread)}</p>` : nothing}
+      ${without.length && !s.archivesLoading ? html`<p class="meta mesh-without">No hourly record: ${named(without)}</p>` : nothing}`);
 }
 
 /** The card over the map for a clicked node or link. */
 function mapCard(s: State, p: Record<string, any>, href: (key: string) => string) {
   const named = (key: string) => s.nodes.find((n) => n.key === key);
-  const short = (key: string) => (named(key)?.name ?? key.slice(0, 6)).replace(/^SIERRA /, "");
+  const short = (key: string) => (nameText(named(key)?.name) || key.slice(0, 6)).replace(/^SIERRA /, "");
   const linksOf = (key: string) => s.links.filter((l) => l.a === key || l.b === key);
   if (p.kind === "link") {
     const l = s.links.find((x) => x.a === p.a && x.b === p.b);
@@ -257,7 +276,7 @@ function mapCard(s: State, p: Record<string, any>, href: (key: string) => string
   const activeText = active !== undefined ? `${ageText(s.now - active)} ago` : "—";
   if (!n.inRegion)
     return html`<div class="mesh-card">
-      <p class="mesh-card__title">${n.name}</p>
+      <p class="mesh-card__title"><bdi>${nameText(n.name)}</bdi></p>
       <p class="mesh-card__status"><span class="mesh-dot" style="--key: var(--ink-muted)"></span>Beyond the region</p>
       <dl class="mesh-card__facts">
         <div><dt>Last active</dt><dd>${activeText}</dd></div>
@@ -272,7 +291,7 @@ function mapCard(s: State, p: Record<string, any>, href: (key: string) => string
   const traffic = archive ? telemetrySeries(archive, "packetsReceivedPerMinute").summary?.value : undefined;
   const status = issue ? (issue.worst === "alarm" ? "Needs investigation" : "Worth watching") : tone === "pine" ? "Active in the last hour" : "Quiet";
   return html`<div class="mesh-card">
-    <p class="mesh-card__title">${n.name}</p>
+    <p class="mesh-card__title"><bdi>${nameText(n.name)}</bdi></p>
     <p class="mesh-card__status"><span class="mesh-dot" style=${`--key: ${tone === "alarm" ? "var(--signal-orange)" : tone === "muted" ? "var(--ink-muted)" : `var(--chart-${tone})`}`}></span>${status}</p>
     <dl class="mesh-card__facts">
       <div><dt>Last active</dt><dd>${activeText}</dd></div>

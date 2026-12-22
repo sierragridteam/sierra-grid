@@ -9,7 +9,7 @@ import { pageHero } from "../hero";
 import { fmt } from "../render";
 import { nodeUrl } from "../state";
 import { loadFleetArchives } from "../fleet";
-import { ageText, attention, lastActive, nodeTone, readLayers, type Attention, type MeshLink, type MeshNode } from "../mesh-fleet";
+import { ageText, attention, LAYERS_STALE_MS, lastActive, layerClock, nodeTone, readLayers, type Attention, type MeshLink, type MeshNode } from "../mesh-fleet";
 import { nameText } from "../mesh-messages";
 import { telemetrySeries } from "../mesh-telemetry";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
@@ -19,12 +19,12 @@ import { defineSparkline } from "@sierragridteam/design-system/lib/sparkline";
 import type { V1MeshTelemetryArchive } from "@sierragridteam/sdk";
 
 const DAYS = 7, DAY = 86_400_000, REFRESH_MS = 60_000;
-type Page = { nodes: MeshNode[]; links: MeshLink[]; linksFailed: boolean; state: "loading" | "ready" | "failed"; archives: Map<string, V1MeshTelemetryArchive>; archivesLoading: boolean; readAt: number; now: number };
+type Page = { nodes: MeshNode[]; links: MeshLink[]; linksFailed: boolean; state: "loading" | "ready" | "failed"; archives: Map<string, V1MeshTelemetryArchive>; archivesLoading: boolean; archivesFailed: Set<string>; readAt: number; linksAt: number; stale: boolean; now: number };
 
 export async function mountNodes(ctx: Context) {
   defineSparkline();
   const { client, state, $, signal } = ctx;
-  const store = createStore<Page>({ nodes: [], links: [], linksFailed: false, state: "loading", archives: new Map(), archivesLoading: true, readAt: 0, now: Date.now() });
+  const store = createStore<Page>({ nodes: [], links: [], linksFailed: false, state: "loading", archives: new Map(), archivesLoading: true, archivesFailed: new Set(), readAt: 0, linksAt: 0, stale: false, now: Date.now() });
   const active = (n: MeshNode, now: number) => { const t = lastActive(n, now); return t === undefined ? "—" : `${ageText(now - t)} ago`; };
   const dot = (tone: string) => html`<span class="mesh-dot" style=${`--key: ${tone === "alarm" ? "var(--signal-orange)" : tone === "muted" ? "var(--ink-muted)" : `var(--chart-${tone})`}`}></span>`;
   const name = (n: MeshNode, tone?: string) => html`<td class="is-primary node-name">${tone ? dot(tone) : nothing}<a href=${nodeUrl(state, n.key)}><bdi>${nameText(n.name) || "A node without a name"}</bdi></a></td>`;
@@ -40,6 +40,7 @@ export async function mountNodes(ctx: Context) {
     const issueOf = new Map(attention(s.nodes, s.archives, s.now).map((a) => [a.node.key, a]));
     return html`
       ${pageHero({ title: "Nodes", lead: s.state === "ready" ? `${here.length} here${s.linksFailed ? "" : ` · ${beyond.length} beyond, over the last 72 hours`}` : s.state === "failed" ? "The nodes could not be read." : "Reading the mesh…" })}
+      ${s.stale ? callout(`Newer readings could not be loaded. This is as of ${fmt(s.readAt)}.`, { tone: "brass" }) : s.linksAt && s.readAt - s.linksAt > LAYERS_STALE_MS ? callout(`Links could not be refreshed; they are as of ${fmt(s.linksAt)}.`, { tone: "brass" }) : nothing}
       ${s.linksFailed ? callout("Links could not be read, so the nodes beyond are not known.", { tone: "brass" }) : nothing}
       ${here.length ? html`<div class="stack">
         ${card({ variant: "panel", title: "On the corridor", as: "section", id: "here" }, hereTable(s, here, issueOf, carried))}
@@ -61,28 +62,33 @@ export async function mountNodes(ctx: Context) {
         const issue = issueOf.get(n.key), waiting = s.archivesLoading && !!n.admin;
         return html`<tr>${name(n, nodeTone(n, issue, s.now))}
           <td data-label="Active">${active(n, s.now)}</td>
-          <td class=${battery?.latest === undefined ? "is-blank" : ""} data-label="Battery">${battery?.latest !== undefined ? html`<span class="node-battery"><span>${battery.latest.toFixed(2)} V</span>${sparkline({ label: `${n.name} battery, 7 days`, values: battery.points.map((p) => p.value), unit: "V", decimals: 2, color: "lake", width: 120, height: 24 })}</span>` : waiting ? "…" : "—"}</td>
-          <td class=${traffic === undefined ? "is-num is-blank" : "is-num"} data-label="Traffic">${traffic !== undefined ? `${traffic.toFixed(0)}/min` : waiting ? "…" : "—"}</td>
+          <td class=${battery?.latest === undefined ? "is-blank" : ""} data-label="Battery">${battery?.latest !== undefined ? html`<span class="node-battery"><span>${battery.latest.toFixed(2)} V</span>${sparkline({ label: `${n.name} battery, 7 days`, values: battery.points.map((p) => p.value), unit: "V", decimals: 2, color: "lake", width: 120, height: 24 })}</span>` : waiting ? "…" : s.archivesFailed.has(n.key) ? "Not read" : "—"}</td>
+          <td class=${traffic === undefined ? "is-num is-blank" : "is-num"} data-label="Traffic">${traffic !== undefined ? `${traffic.toFixed(0)}/min` : waiting ? "…" : s.archivesFailed.has(n.key) ? "Not read" : "—"}</td>
           <td class="is-num" data-label="Links">${s.linksFailed ? "—" : carried.get(n.key)?.links ?? 0}</td>
           <td class=${issue ? "is-note" : "is-blank"}>${issue ? issue.issues.map((i) => i.text).join(" · ") : ""}</td></tr>`;
       })}</tbody></table></div>`;
   }
 
+  let askedWeek = false;
+  function loadWeek() {
+    const to = new Date(), from = new Date(to.getTime() - DAYS * DAY);
+    void loadFleetArchives(store.get().nodes.filter((n) => n.inRegion && n.admin).map((n) => ({ key: n.key, name: n.name })), (node) => data(client.getMeshTelemetry({ node: node.key, from: from.toISOString(), to: to.toISOString() })))
+      .then((results) => { if (!signal.aborted) store.set({ archives: new Map(results.flatMap((r) => (r.status === "fulfilled" ? [[r.node.key, r.archive] as const] : []))), archivesFailed: new Set(results.flatMap((r) => (r.status === "rejected" ? [r.node.key] : []))), archivesLoading: false }); });
+  }
   async function load() {
     const [nodeLayer, linkLayer] = await Promise.allSettled([data(client.getMapLayer(state.place, "mesh_node")), data(client.getMapLayer(state.place, "mesh_link"))]);
     if (signal.aborted) return;
     // A refresh that fails keeps what was read, with its time.
     if (nodeLayer.status === "rejected") { if (store.get().state !== "ready") store.set({ state: "failed" }); return; }
-    if (linkLayer.status === "rejected" && store.get().links.length) return;
-    store.set({ ...readLayers(nodeLayer.value, linkLayer.status === "fulfilled" ? linkLayer.value : null), linksFailed: linkLayer.status === "rejected", state: "ready", readAt: Date.now(), now: Date.now() });
+    const got = readLayers(nodeLayer.value, linkLayer.status === "fulfilled" ? linkLayer.value : null), at = Date.now(), had = store.get();
+    const links = linkLayer.status === "fulfilled" ? { links: got.links, linksFailed: false, linksAt: at } : { linksFailed: !had.linksAt };
+    store.set({ nodes: got.nodes, ...links, state: "ready", readAt: at, stale: false, now: at });
+    if (!askedWeek) { askedWeek = true; loadWeek(); }
   }
   await load();
   if (signal.aborted) return;
   // The tables are drawn after the page: a link to one of them finds it now.
   if (location.hash === "#beyond") requestAnimationFrame(() => document.getElementById("beyond")?.scrollIntoView({ block: "start" }));
-  const to = new Date(), from = new Date(to.getTime() - DAYS * DAY);
-  void loadFleetArchives(store.get().nodes.filter((n) => n.inRegion && n.admin).map((n) => ({ key: n.key, name: n.name })), (node) => data(client.getMeshTelemetry({ node: node.key, from: from.toISOString(), to: to.toISOString() })))
-    .then((results) => { if (!signal.aborted) store.set({ archives: new Map(results.flatMap((r) => (r.status === "fulfilled" ? [[r.node.key, r.archive] as const] : []))), archivesLoading: false, now: Date.now() }); });
-  const timers = [setInterval(() => store.set({ now: Date.now() }), 10_000), setInterval(() => void load(), REFRESH_MS)];
+  const timers = [setInterval(() => store.set(layerClock(store.get().readAt, Date.now())), 10_000), setInterval(() => void load(), REFRESH_MS)];
   signal.addEventListener("abort", () => timers.forEach(clearInterval));
 }

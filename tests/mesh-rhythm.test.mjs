@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { against, countedHours, gatewayRhythm, joinHours, meshTitle, nobodyListened, periodTitle, streamRhythm, weekGrid } from "../src/lib/mesh-rhythm.ts";
+import { against, countedHours, gatewayRhythm, joinHours, meshTitle, periodTitle, streamRhythm, weekGrid } from "../src/lib/mesh-rhythm.ts";
 
 const H = 3_600_000, T0 = Date.parse("2026-12-21T08:00:00Z"); // midnight in Pacific time
 const hours = [0, 1, 2, 3].map((i) => T0 + i * H);
@@ -15,9 +15,6 @@ test("all gateways together: listening when any of them was", () => {
   const a = (i, receivers, floodPackets) => ({ start: new Date(T0 + i * H).toISOString(), hours: 1, receivers, floodPackets });
   const r = streamRhythm([a(0, 1, 60), a(1, 0, 0)], hours, T0 + 4 * H);
   assert.deepEqual(r, { values: [1, null, null, null], off: [false, true, true, true] });
-  assert.equal(nobodyListened(T0 + H, T0 + 3 * H, hours, r), true);
-  assert.equal(nobodyListened(T0, T0 + 2 * H, hours, r), false);
-  assert.equal(nobodyListened(T0 - 9 * H, T0 - 8 * H, hours, r), false, "outside the hours read nothing is claimed");
 });
 test("joined hours are the mean of what was recorded, and off only when every one was", () => {
   assert.deepEqual(joinHours({ values: [2, null, null, null], off: [false, true, true, true] }, 2), { values: [2, null], off: [false, true] });

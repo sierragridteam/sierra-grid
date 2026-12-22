@@ -66,6 +66,17 @@ export function linkLook(l: { observations: number; lastSeen: number }, busiest:
 }
 export const linkedToday = (lastSeen: number, now: number) => now - lastSeen <= DAY;
 
+/**
+ * The time a page of layers may speak of: now while they are being read, and
+ * the time of the last read once refreshes have failed for a while. Without it
+ * every node would drift into "silent" because the reads stopped.
+ */
+export const LAYERS_STALE_MS = 3 * 60_000;
+export function layerClock(readAt: number, now: number): { now: number; stale: boolean } {
+  const stale = readAt > 0 && now - readAt > LAYERS_STALE_MS;
+  return { now: stale ? readAt : now, stale };
+}
+
 export type Severity = "alarm" | "warn";
 export type Issue = { severity: Severity; text: string };
 export type Attention = { node: MeshNode; issues: Issue[]; worst: Severity };

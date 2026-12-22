@@ -27,6 +27,19 @@ const heardBy = (page: Page) => page.locator(".record-section").filter({ has: pa
 const lines = (page: Page) => hears(page).locator("sierra-geo-map").evaluate((el: any) => el.props.data.features.filter((f: any) => f.properties.kind === "hears").map((f: any) => f.properties.label).sort());
 const sideways = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 
+test("the tab's title is the radio's name once, whatever is in the name", async ({ page }) => {
+  await page.route((url) => url.pathname.includes("/api/v1/events/meshcore"), async (route) => {
+    const response = await route.fetch(), body = await response.json();
+    await route.fulfill({ response, json: { ...body, mesh: { ...body.mesh, name: "A | B · $& C" } } });
+  });
+  const nodes = await (await fetch("https://data.sierragridteam.org/api/v1/places/ebbetts-pass/map/mesh_node.geojson")).json();
+  const node = nodes.features.find((f: any) => f.properties.mesh.nodeType === "repeater").properties.mesh.publicKey;
+  await page.goto(`/mesh/node/?node=${node}`);
+  await expect(page).toHaveTitle("A | B · $& C · S.I.E.R.R.A Grid", { timeout: 30000 });
+  await expect(page.locator(".record__lead")).toBeVisible({ timeout: 30000 });
+  await expect(page).toHaveTitle("A | B · $& C · S.I.E.R.R.A Grid");
+});
+
 test("a gateway's page: the map of its named, placed repeaters, their list, and the prefixes in a line", async ({ page }) => {
   await open(page, ridge);
   await expect(page.locator("h1")).toHaveText("TEST Ridge Gtwy");

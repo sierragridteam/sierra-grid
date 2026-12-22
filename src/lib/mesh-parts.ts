@@ -21,7 +21,6 @@ export function weekHeat(p: { label: string; hours: number[]; rhythm: Rhythm; un
   });
 }
 
-/** A packet somebody can read something in: a public message, or one that names who sent it. */
 /**
  * Sent on a channel, and its content not given: what the radios relayed was
  * encrypted. The packet, its kind, time and path are in the open and listed.
@@ -31,7 +30,7 @@ export const isEncrypted = (p: Packet) => (p.kind === "CHANNEL_TEXT" || p.kind =
 /** One packet in a list: who, or what was said; the kind only when there is nothing better to say. */
 export function packetItem(p: Packet, state: State, o: { selected?: boolean; onSelect?: () => void; level?: 3 | 4 } = {}) {
   const said = packetMessage(p.message), from = nameText(p.sender?.name) || nameText(p.check?.sender?.name), words = kindWords(p.kind);
-  const title = said ? html`<bdi>${said.sender}</bdi>` : from ? html`<bdi>${from}</bdi>` : words.label;
+  const title = said ? html`<bdi>${said.sender}</bdi> <span class="text-cut" dir="ltr">as typed</span>` : from ? html`<bdi>${from}</bdi>` : words.label;
   const under = said
     ? html`<p class="feed-item__place packet-said" dir="auto"><bdi>${said.text}</bdi>${said.textCut ? html` <span class="text-cut" dir="ltr">${CUT_NOTE.label}</span>` : nothing}</p>`
     : from ? html`<p class="feed-item__place">${words.label}</p>` : isEncrypted(p) ? html`<p class="feed-item__place">Encrypted</p>` : nothing;
