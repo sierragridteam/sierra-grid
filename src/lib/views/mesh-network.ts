@@ -16,7 +16,7 @@ import { html, nothing, repeat } from "@sierragridteam/design-system/lib/templat
 import { card, heatmap, moreLink, segmented, stat } from "@sierragridteam/design-system/lib/ui";
 import { createGeoMap, type SierraGeoMap } from "@sierragridteam/design-system/lib/geo-map";
 import type { V1MeshTelemetryArchive } from "@sierragridteam/sdk";
-import { loadFleetArchives } from "../fleet";
+import { loadFleetArchives, mergeArchives } from "../fleet";
 import { telemetrySeries, type TelemetryMetric } from "../mesh-telemetry";
 import {
   ageText, attention, errorRateRows, heatmapRows, hourBuckets, lastActive, linkedToday, linkLook,
@@ -64,14 +64,16 @@ export async function mountNetwork(ctx: Context) {
   phone.addEventListener("change", () => store.set({ narrow: phone.matches }), { signal });
 
   const tick = () => { const c = layerClock(store.get().readAt, Date.now(), failing); store.set(c); };
-  let askedWeek = false, failing = false;
+  let askedWeek = false, failing = false, weekAt = new Map<string, number>();
   async function loadLayers() {
     const [nodeLayer, linkLayer] = await Promise.allSettled([data(client.getMapLayer(state.place, "mesh_node")), data(client.getMapLayer(state.place, "mesh_link"))]);
     if (signal.aborted) return;
     failing = nodeLayer.status === "rejected";
     if (nodeLayer.status === "rejected") { if (!store.get().nodes.length) store.set({ error: "Mesh nodes could not load." }); return; }
-    const { nodes, links } = readLayers(nodeLayer.value, linkLayer.status === "fulfilled" ? linkLayer.value : null);
-    store.set({ nodes, links, generatedAt: ms(nodeLayer.value.metadata.generatedAt), readAt: Date.now(), stale: false, sourceStale: nodeLayer.value.metadata.sourceStatus !== "OK", error: linkLayer.status === "rejected" ? "Connections could not load; nodes are shown." : "", now: Date.now() });
+    const got = readLayers(nodeLayer.value, linkLayer.status === "fulfilled" ? linkLayer.value : null), had = store.get(), known = new Set(got.nodes.map((n) => n.key));
+    // The nodes beyond are named by the links: links kept from before keep theirs.
+    const kept = linkLayer.status === "rejected", links = kept ? had.links : got.links, nodes = kept ? [...got.nodes, ...had.nodes.filter((n) => !n.inRegion && !known.has(n.key))] : got.nodes;
+    store.set({ nodes, links, generatedAt: ms(nodeLayer.value.metadata.generatedAt), readAt: Date.now(), stale: false, sourceStale: nodeLayer.value.metadata.sourceStatus !== "OK", error: linkLayer.status === "rejected" ? (links.length ? "Newer connections could not load; the last ones read are shown." : "Connections could not load; nodes are shown.") : "", now: Date.now() });
     if (!askedWeek) { askedWeek = true; loadWeek(); }
   }
   // A week of readings per monitored radio, after the map.
@@ -81,7 +83,9 @@ export async function mountNetwork(ctx: Context) {
     void loadFleetArchives(monitored.map((n) => ({ key: n.key, name: n.name })), (node) => data(client.getMeshTelemetry({ node: node.key, from: from.toISOString(), to: to.toISOString() })))
       .then((results) => {
         if (signal.aborted) return;
-        store.set({ archives: new Map(results.flatMap((r) => (r.status === "fulfilled" ? [[r.node.key, r.archive] as const] : []))), archivesLoading: false, archivesFailed: new Set(results.flatMap((r) => (r.status === "rejected" ? [r.node.key] : []))) });
+        const week = mergeArchives({ archives: store.get().archives, readAt: weekAt }, results, Date.now());
+        weekAt = week.readAt;
+        store.set({ archives: week.archives, archivesFailed: week.failed, archivesLoading: false });
       });
   }
   async function loadDelivery() {
@@ -122,7 +126,7 @@ export async function mountNetwork(ctx: Context) {
       ${current ? nothing : html`<p class="callout">${s.stale ? `Newer readings could not be loaded. Nodes and links are as of ${fmt(s.readAt)}.` : "The mesh source is not current: nodes and links may be out of date."}</p>`}
       <div class="stats stats--compact mesh-kpis">
         ${stat({ label: "Nodes here", value: String(regional.length || "—"), sub: "on the corridor", href: nodes, actionLabel: "Every node here" })}
-        ${stat({ label: "Reaches", value: String(beyond.size || "—"), sub: `nodes beyond, over ${touching.length} links`, href: `${nodes}#beyond`, actionLabel: "The nodes beyond" })}
+        ${stat({ label: "Reaches", value: String(beyond.size || "—"), sub: touching.length || !s.error ? `nodes beyond, over ${touching.length} links` : "links could not be read", href: `${nodes}#beyond`, actionLabel: "The nodes beyond" })}
         ${stat({ label: "Pace", value: pace?.latest !== undefined ? `${pace.latest.toFixed(0)}/min` : rep.state === "loading" ? "…" : "—", sub: pace?.text ? `packets, ${pace.text}` : rep.state === "loading" ? "" : rep.state === "unknown" ? "the record could not be read" : "no gateway record", href: packetsUrl(state), actionLabel: "Packets heard" })}
         ${stat({ label: "Gateways listening", value: rep.state === "current" ? `${rep.radios.length} of ${gateways.length}` : rep.state === "loading" ? "…" : "Not known", sub: rep.radios.map((r) => short(r.name)).join(", ") || " ", ...(rep.radios.length === 1 ? { href: href(nodeKey(rep.radios[0].id)), actionLabel: `What ${rep.radios[0].name} hears` } : { href: "#mesh-week", actionLabel: "Every gateway's week" }) })}
       </div>
@@ -210,10 +214,10 @@ export async function mountNetwork(ctx: Context) {
     setInterval(tick, 10_000),
     setInterval(() => void loadLayers(), REFRESH_MS),
     setInterval(() => { if (!document.hidden) void loadArriving(); }, ARRIVING_MS),
-    setInterval(() => void loadDelivery(), 10 * REFRESH_MS),
+    setInterval(() => { void loadDelivery(); if (askedWeek) loadWeek(); }, 10 * REFRESH_MS),
   ];
   // Back from another tab: read at once, not at the next turn of a timer.
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { void loadLayers(); void loadArriving(); void loadDelivery(); } }, { signal });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { void loadLayers(); void loadArriving(); void loadDelivery(); if (askedWeek) loadWeek(); } }, { signal });
   signal.addEventListener("abort", () => timers.forEach(clearInterval));
 }
 const short = (name: string) => nameText(name).replace(/^SIERRA /i, "");

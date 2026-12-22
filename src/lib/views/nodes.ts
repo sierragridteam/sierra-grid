@@ -8,7 +8,7 @@ import { data } from "../context";
 import { pageHero } from "../hero";
 import { fmt } from "../render";
 import { nodeUrl } from "../state";
-import { loadFleetArchives } from "../fleet";
+import { loadFleetArchives, mergeArchives } from "../fleet";
 import { ageText, attention, LAYERS_STALE_MS, lastActive, layerClock, nodeTone, readLayers, type Attention, type MeshLink, type MeshNode } from "../mesh-fleet";
 import { nameText } from "../mesh-messages";
 import { telemetrySeries } from "../mesh-telemetry";
@@ -69,11 +69,16 @@ export async function mountNodes(ctx: Context) {
       })}</tbody></table></div>`;
   }
 
-  let askedWeek = false, failing = false;
+  let askedWeek = false, failing = false, weekAt = new Map<string, number>();
   function loadWeek() {
     const to = new Date(), from = new Date(to.getTime() - DAYS * DAY);
     void loadFleetArchives(store.get().nodes.filter((n) => n.inRegion && n.admin).map((n) => ({ key: n.key, name: n.name })), (node) => data(client.getMeshTelemetry({ node: node.key, from: from.toISOString(), to: to.toISOString() })))
-      .then((results) => { if (!signal.aborted) store.set({ archives: new Map(results.flatMap((r) => (r.status === "fulfilled" ? [[r.node.key, r.archive] as const] : []))), archivesFailed: new Set(results.flatMap((r) => (r.status === "rejected" ? [r.node.key] : []))), archivesLoading: false }); });
+      .then((results) => {
+        if (signal.aborted) return;
+        const week = mergeArchives({ archives: store.get().archives, readAt: weekAt }, results, Date.now());
+        weekAt = week.readAt;
+        store.set({ archives: week.archives, archivesFailed: week.failed, archivesLoading: false });
+      });
   }
   async function load() {
     const [nodeLayer, linkLayer] = await Promise.allSettled([data(client.getMapLayer(state.place, "mesh_node")), data(client.getMapLayer(state.place, "mesh_link"))]);
@@ -92,7 +97,7 @@ export async function mountNodes(ctx: Context) {
   if (signal.aborted) return;
   // The tables are drawn after the page: a link to one of them finds it now.
   if (location.hash === "#beyond") requestAnimationFrame(() => document.getElementById("beyond")?.scrollIntoView({ block: "start" }));
-  const timers = [setInterval(() => store.set(layerClock(store.get().readAt, Date.now(), failing)), 10_000), setInterval(() => void load(), REFRESH_MS)];
+  const timers = [setInterval(() => store.set(layerClock(store.get().readAt, Date.now(), failing)), 10_000), setInterval(() => void load(), REFRESH_MS), setInterval(() => { if (askedWeek) loadWeek(); }, 10 * REFRESH_MS)];
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void load(); }, { signal });
   signal.addEventListener("abort", () => timers.forEach(clearInterval));
 }

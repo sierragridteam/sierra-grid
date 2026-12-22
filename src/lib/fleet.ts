@@ -37,6 +37,22 @@ export async function loadFleetArchives(
   return results;
 }
 
+/**
+ * A roster read again. One that failed this time keeps its last archive for
+ * `keepMs`; after that it is "could not be read", because the hours since
+ * would otherwise be drawn as hours without a reading.
+ */
+export function mergeArchives(had: { archives: Map<string, V1MeshTelemetryArchive>; readAt: Map<string, number> }, results: FleetArchiveResult[], now: number, keepMs = 3_600_000) {
+  const archives = new Map<string, V1MeshTelemetryArchive>(), readAt = new Map<string, number>(), failed = new Set<string>();
+  for (const r of results) {
+    const key = r.node.key, old = had.archives.get(key), at = had.readAt.get(key) ?? 0;
+    if (r.status === "fulfilled") { archives.set(key, r.archive); readAt.set(key, now); }
+    else if (old && now - at <= keepMs) { archives.set(key, old); readAt.set(key, at); }
+    else failed.add(key);
+  }
+  return { archives, readAt, failed };
+}
+
 export type GaugeField = "batteryVolts" | "temperatureC";
 const validSamples = (
   archive: V1MeshTelemetryArchive,

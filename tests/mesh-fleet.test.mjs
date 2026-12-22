@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mergeArchives } from "../src/lib/fleet.ts";
 import { attention, layerClock, LAYERS_STALE_MS, errorRateRows, heatmapRows, hourBuckets, lastActive, linkLook, linkStrength, nodeTone, readLayers } from "../src/lib/mesh-fleet.ts";
 
 const now = Date.parse("2026-11-10T00:00:00Z");
@@ -105,4 +106,16 @@ test("once refreshes fail, time stops at the last read: a node does not fall sil
   assert.deepEqual(layerClock(now, now + LAYERS_STALE_MS + 1, true), { now, stale: true });
   assert.deepEqual(layerClock(now, now + LAYERS_STALE_MS + 1, false), { now, stale: false }, "a tab that slept has not failed to read");
   assert.deepEqual(layerClock(0, now, true), { now, stale: false }, "nothing read yet is not stale");
+});
+
+test("readings read again: a failure keeps the last ones for an hour, then says they could not be read", () => {
+  const a = { samples: [] }, b = { samples: [1] }, node = { key: "k1", name: "N" }, min = 60_000;
+  const first = mergeArchives({ archives: new Map(), readAt: new Map() }, [{ node, status: "fulfilled", archive: a }], now);
+  assert.equal(first.archives.get("k1"), a);
+  const failed = [{ node, status: "rejected", error: new Error("no") }];
+  const soon = mergeArchives(first, failed, now + 20 * min);
+  assert.equal(soon.archives.get("k1"), a); assert.equal(soon.failed.size, 0);
+  const late = mergeArchives(soon, failed, now + 61 * min);
+  assert.equal(late.archives.size, 0); assert.ok(late.failed.has("k1"));
+  assert.equal(mergeArchives(soon, [{ node, status: "fulfilled", archive: b }], now + 61 * min).archives.get("k1"), b);
 });

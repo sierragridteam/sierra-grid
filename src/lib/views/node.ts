@@ -57,7 +57,7 @@ export async function mount(ctx: Context) {
   const waited = <T,>(name: "hears" | "heardBy", get: () => Promise<T>) => readWithRetry(get, { sleep, aborted: () => signal.aborted, onWait: (waiting) => { if (!signal.aborted) store.set({ [name]: { state: "loading", waiting } } as Partial<Page>); } });
   /** The seven days asked for: an hour outside them was not asked about, so it is never drawn. Moved on by each read of the hourly record. */
   const weekOf = (t: number) => { const end = Math.floor(t / HOUR) * HOUR; return Array.from({ length: DAYS * 24 }, (_, i) => end - (DAYS * 24 - i) * HOUR); };
-  let whole = weekOf(Date.now()), deliveryAt = Date.now();
+  let whole = weekOf(Date.now()), deliveryAt = Date.now(), archiveAt = Date.now();
 
   /** What the reads say of this radio, in one place. */
   function derived(s: Page) {
@@ -85,6 +85,7 @@ export async function mount(ctx: Context) {
       rhythm = gatewayRhythm(receiver, hours, through);
     }
     else if (archive) {
+      hours = weekOf(archiveAt);
       const values = heatmapRows([node], archives, "packetsReceivedPerMinute", hours)[0]?.values ?? [];
       if (values.some((v) => v !== null)) rhythm = { values, off: values.map(() => false) };
     }
@@ -234,17 +235,21 @@ export async function mount(ctx: Context) {
   ctx.root.addEventListener("grid:trail", paintTitle, { signal });
 
   // ---- Reads: the page is up at once and each fills in ----
-  const from = new Date(whole[0]).toISOString();
   const readDelivery = async () => {
     const week = weekOf(Date.now()), d = await data(client.getMeshDelivery({ bucket: "HOUR", from: new Date(week[0]).toISOString(), to: new Date(week.at(-1)! + HOUR).toISOString() }, { signal }));
     whole = week; deliveryAt = Date.now();
     return d;
   };
   void read("report", () => data(client.getEvent(id)));
-  void read("archive", () => data(client.getMeshTelemetry({ node: key, from, to: new Date().toISOString() })));
+  const readArchive = async () => { const at = Date.now(), a = await data(client.getMeshTelemetry({ node: key, from: new Date(weekOf(at)[0]).toISOString(), to: new Date(at).toISOString() })); archiveAt = at; return a; };
+  void read("archive", readArchive);
   void read("links", () => data(client.listMeshLinks({ node: key } as Parameters<typeof client.listMeshLinks>[0])));
-  void read("delivery", readDelivery).then(() => {
+  // What else is read depends on whether this is a gateway, which the first answer to say so decides.
+  let followed: boolean | undefined;
+  const follow = () => {
     const gateway = !!derived(store.get()).receiver;
+    if (signal.aborted || followed === gateway) return;
+    followed = gateway;
     void read("packets", () => data(client.listMeshPackets({ limit: gateway ? 100 : 500, from: new Date(Date.now() - DAYS * 24 * HOUR).toISOString(), ...(gateway ? {} : { kind: "ADVERT" as const }) }, { signal })).then((r) => r.packets));
     if (!gateway) return askHeardBy();
     askHears();
@@ -253,12 +258,13 @@ export async function mount(ctx: Context) {
       placed = new Map(layer.features.filter((f: any) => f.geometry?.type === "Point" && f.properties?.mesh?.publicKey).map((f: any) => [String(f.properties.mesh.publicKey).toLowerCase(), f.geometry.coordinates]));
       store.set({ now: Date.now() });
     }, () => {});
-  });
+  };
+  void read("delivery", readDelivery).then(follow);
   // Kept up while it is open: "Active" and "Listening" are about now. A refresh that fails keeps what was read, with its time.
-  const again = (name: "report" | "delivery", get: () => Promise<unknown>) => { if (!document.hidden) void get().then((value) => { if (!signal.aborted) store.set({ [name]: { state: "ready", value }, ...(name === "report" ? { now: Date.now(), old: false } : {}) } as unknown as Partial<Page>); },
+  const again = (name: "report" | "delivery" | "archive", get: () => Promise<unknown>) => { if (!document.hidden) void get().then((value) => { if (!signal.aborted) store.set({ [name]: { state: "ready", value }, ...(name === "report" ? { now: Date.now(), old: false } : {}) } as unknown as Partial<Page>); if (name === "delivery") follow(); },
     () => { if (!signal.aborted && name === "report") store.set({ old: Date.now() - store.get().now > LAYERS_STALE_MS }); }); };
-  const report = () => again("report", () => data(client.getEvent(id))), delivery = () => again("delivery", readDelivery);
-  const timers = [setInterval(report, 60_000), setInterval(delivery, 600_000)];
-  document.addEventListener("visibilitychange", () => { report(); delivery(); }, { signal });
+  const report = () => again("report", () => data(client.getEvent(id))), delivery = () => again("delivery", readDelivery), archive = () => again("archive", readArchive);
+  const timers = [setInterval(report, 60_000), setInterval(delivery, 600_000), setInterval(archive, 600_000)];
+  document.addEventListener("visibilitychange", () => { report(); delivery(); archive(); }, { signal });
   signal.addEventListener("abort", () => timers.forEach(clearInterval));
 }
