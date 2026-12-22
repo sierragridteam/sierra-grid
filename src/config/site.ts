@@ -121,6 +121,16 @@ export const pageMeta: Record<ViewId, PageMeta> = {
     // A day of radio traffic that is another day's tomorrow.
     index: false,
   },
+  node: {
+    title: "One radio on the SIERRA mesh: its week, its neighbors and what it hears",
+    description: "A MeshCore repeater or S.I.E.R.R.A gateway radio: when it was busy, quiet or not being listened to over the last week, the radios it exchanges packets with, and its battery and signal readings.",
+    data: [
+      { label: "Mesh nodes and when each was last heard", path: "/api/v1/events?layer=MESH" },
+      { label: "What each gateway radio heard per hour", path: "/api/v1/mesh/delivery" },
+    ],
+    // One address for every radio, told apart by a query: nothing of its own without one.
+    index: false,
+  },
   packets: {
     title: "Packets heard on the SIERRA mesh: the path each broadcast took to the gateways",
     description: "Broadcast packets recorded by S.I.E.R.R.A's gateway radios over about the last week: when each was heard, what kind it was and the chain of repeaters it came through. A public channel message has its text; nothing else has content.",

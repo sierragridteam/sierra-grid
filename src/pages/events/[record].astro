@@ -56,30 +56,30 @@ const what: Record<string, string> = {
       {page.source && <a href={page.source.href} rel="noopener noreferrer">{page.source.label} ↗</a>}
       <a href={dataUrl(api)}>JSON</a>
     </p>
-    {page.summary && <section class="card report-block"><h2>Summary at the last saved revision</h2><p class="report-summary">{page.summary}</p></section>}
-    <div class="columns columns--wide-narrow report-columns">
-      <div class="report-main">
+    {page.summary && <section class="card record-section"><h2 class="record-section__title">Summary at the last saved revision</h2><p class="report-summary">{page.summary}</p></section>}
+    <div class="record"><div class="record__columns record__columns--both">
+      <div class="record__main">
         {page.facts.length > 0 && (
-          <section class="card report-block"><h2>Details at the last saved revision</h2><Fragment set:html={toHTML(propertyList({ label: "Details", items: page.facts }))} /></section>
+          <section class="card record-section"><h2 class="record-section__title">Details at the last saved revision</h2><Fragment set:html={toHTML(propertyList({ label: "Details", items: page.facts }))} /></section>
         )}
         {page.original && (
-          <section class="card report-block">
-            <h2>Original report, as the source published it</h2>
+          <section class="card record-section">
+            <h2 class="record-section__title">Original report, as the source published it</h2>
             <p class="report-quote report-quote--long">{page.original.text}</p>
             {page.original.transcript && <details class="report-original"><summary>Call transcript</summary><p class="report-quote report-quote--long">{page.original.transcript}</p></details>}
           </section>
         )}
       </div>
-      <aside class="report-aside" aria-label="Timeline">
+      <aside class="record__aside" aria-label="Timeline">
         {page.timeline.length > 0 && (
-          <section class="card report-block">
-            <h2>Timeline</h2>
+          <section class="card record-section">
+            <h2 class="record-section__title">Timeline</h2>
             <Fragment set:html={toHTML(timeline({ label: "Report timeline", items: page.timeline.map((m) => ({ time: datedTime(m.at), datetime: new Date(m.at).toISOString(), label: m.label, detail: m.detail, kind: m.system ? "system" as const : "source" as const })) }))} />
             <p class="meta report-legend"><span class="report-legend__source"></span>Source event <span class="report-legend__system"></span>Grid record</p>
           </section>
         )}
       </aside>
-    </div>
+    </div></div>
     <section class="report-section report-history" id="report-versions">
       <h2>Revision history</h2>
       <div class="report-versions">

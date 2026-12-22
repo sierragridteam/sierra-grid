@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseState, changeView, stateUrl } from "../src/lib/state.ts";
+import { parseState, changeView, stateUrl, nodeUrl, packetsUrl, recordUrl } from "../src/lib/state.ts";
 const now = Date.parse("2026-11-08T12:00:00Z");
 test("domain defaults differ until a user chooses an explicit interval", () => {
   const roads = parseState(new URL("https://grid.test/roads/"), now);
@@ -128,9 +128,22 @@ test("Packets heard keeps the open packet, its time and the kind in the address,
   // Another page does not read or carry a packet.
   assert.equal(parseState(new URL("https://grid.test/mesh/?packet=33a3b8e10c53b900&kind=ADVERT")).packet, "");
   assert.equal(stateUrl(changeView(open, "mesh")), "/mesh/");
-  // It has no period: a hand-made history link is read as the plain page, so no period control mounts.
+  // The hours a chart's cell opened are kept, whole and bounded, and are not a history period: no period control mounts.
   const dated = at("?mode=history&time=fixed&from=2026-11-01T00:00:00.000Z&to=2026-11-02T00:00:00.000Z");
-  assert.deepEqual([dated.mode, dated.timeExplicit, stateUrl(dated)], ["now", false, "/mesh/packets/"]);
+  assert.deepEqual([dated.mode, dated.timeExplicit, stateUrl(dated)], ["now", false, "/mesh/packets/?from=2026-11-01T00%3A00%3A00.000Z&to=2026-11-02T00%3A00%3A00.000Z"]);
+  for (const bad of ["?from=2026-11-01T00:00:00Z", "?from=2026-11-02T00:00:00Z&to=2026-11-01T00:00:00Z", "?from=2026-10-01T00:00:00Z&to=2026-11-01T00:00:00Z", "?from=x&to=y"])
+    assert.equal(stateUrl(at(bad)), "/mesh/packets/", bad);
+  assert.equal(stateUrl(at("?show=all")), "/mesh/packets/?show=all");
+  assert.equal(stateUrl(changeView(dated, "mesh")), "/mesh/");
+});
+
+test("every link to a radio is its own page; an old revision of one is still a saved record", () => {
+  const s = parseState(new URL("https://grid.test/mesh/")), key = "ab".repeat(32);
+  assert.equal(nodeUrl(s, "meshcore:" + key.toUpperCase()), "/mesh/node/?node=" + key);
+  assert.equal(recordUrl(s, "meshcore:" + key), "/mesh/node/?node=" + key);
+  assert.match(recordUrl(s, "meshcore:" + key, "4"), /^\/events\/\?.*record=meshcore%3A.*revision=4/);
+  assert.match(recordUrl(s, "pge:1"), /^\/events\/\?.*record=pge%3A1/);
+  assert.equal(packetsUrl(s, Date.parse("2026-12-21T21:00:00Z"), Date.parse("2026-12-21T22:00:00Z")), "/mesh/packets/?from=2026-12-21T21%3A00%3A00.000Z&to=2026-12-21T22%3A00%3A00.000Z");
 });
 
 test("Messages keeps its channel in the address, and What a gateway hears its gateway; neither has a period", () => {

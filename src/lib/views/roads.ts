@@ -220,10 +220,17 @@ export async function mount(ctx: Context) {
         <div id="roads-map"></div>
       </section>
       <div class="dashboard roads-dashboard">
+        <div class="dashboard__stack roads-main">
         ${card({ variant: "panel", title: "Work schedule", kicker: "Lane closures, next 7 days", as: "section", class: "roads-schedule" },
           jobs.length ? schedule({ label: "Planned and active road work, next 7 days", from: s.now - 12 * HOUR, to: horizon, now: s.now, timeZone: regionTimeZone,
             rows: scheduleRows(jobs, chains, s.now, recordUrl) })
             : html`<p class="meta">${s.loaded ? "No lane closures planned in the next 7 days." : "Loading work…"}</p>`)}
+        ${card({ variant: "panel", title: "Highway signs", kicker: signCount(board, s.signs.length), as: "section", class: "roads-signs" },
+          html`${board.showing.length ? html`<div class="roads-sign-grid">${board.showing.map((x) => messageSign({ location: signPlaces(x.locations), route: x.route, direction: x.direction, pages: x.pages, inService: x.inService,
+              detail: [x.count > 1 ? `${x.count} signs show this` : "", Number.isFinite(x.since) ? `since ${fmt(x.since)}` : ""].filter(Boolean).join(" · ") }))}</div>` : html`<p class="meta">${s.loaded ? "No sign is showing a message." : "Loading signs…"}</p>`}
+          ${board.blank.length ? html`<p class="meta">Blank: ${board.blank.map((x) => [x.location, x.inService ? "" : "(not in service)"].filter(Boolean).join(" ")).join(" · ")}</p>` : nothing}`)}
+        ${cameraPanel(s)}
+        </div>
         ${card({ variant: "panel", title: "Reports now", kicker: `${active.length} active`, as: "section", class: "roads-reports" },
           html`${active.length ? html`<div class="feed roads-feed">${active.map((e) => feedItem({
               title: e.headline, href: recordUrl(e.id), level: 3, place: e.areaLabel,
@@ -233,11 +240,6 @@ export async function mount(ctx: Context) {
             }))}</div>` : html`<p class="meta">${!s.loaded ? "Loading reports…" : reportsUnknown ? "Road reports are unavailable right now." : "No active road reports."}</p>`}
           ${s.loaded && !chpActive.length ? html`<p class="meta roads-chp-none">${reportsUnknown || (s.chp && s.chp.status !== "OK") || !s.chp ? "CHP traffic incidents could not be checked right now." : "No CHP traffic incidents in the region right now."}</p>` : nothing}`)}
         ${recordPanel(s, anyRecordUrl)}
-        ${card({ variant: "panel", title: "Highway signs", kicker: signCount(board, s.signs.length), as: "section", class: "roads-signs" },
-          html`${board.showing.length ? html`<div class="roads-sign-grid">${board.showing.map((x) => messageSign({ location: signPlaces(x.locations), route: x.route, direction: x.direction, pages: x.pages, inService: x.inService,
-              detail: [x.count > 1 ? `${x.count} signs show this` : "", Number.isFinite(x.since) ? `since ${fmt(x.since)}` : ""].filter(Boolean).join(" · ") }))}</div>` : html`<p class="meta">${s.loaded ? "No sign is showing a message." : "Loading signs…"}</p>`}
-          ${board.blank.length ? html`<p class="meta">Blank: ${board.blank.map((x) => [x.location, x.inService ? "" : "(not in service)"].filter(Boolean).join(" ")).join(" · ")}</p>` : nothing}`)}
-        ${cameraPanel(s)}
       </div>
       <p class="meta roads-footnote" data-page-updated>Route status, travel times, closure points, signs and lane closures from Caltrans; traffic incidents from CHP. Section status is attached by the source to the whole section; a closure notice may cover only part of it. Updated ${s.updatedAt ? fmt(s.updatedAt) : "—"}, refreshing every 2 minutes.</p>`;
   }, { signal });

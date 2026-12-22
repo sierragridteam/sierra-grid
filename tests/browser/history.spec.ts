@@ -83,8 +83,9 @@ test("report selections update only the detail pane; Back and Forward step throu
   await expect(page.locator(".browser-selection")).toHaveCSS("border-left-style", "solid");
   // The detail pane shows the report's history. Its newest entries can all be readings (the burn line's
   // answer held for days, 2026-11-21), which leave the changes under "earlier revisions": open them when so.
+  await page.locator("#report-versions > details > summary").click();
   await expect(page.locator(".report-version").first()).toBeVisible();
-  const older = page.locator(".report-older");
+  const older = page.locator("#report-versions .report-older .report-older");
   if (!(await page.locator(".report-version .ds-diff").first().isVisible()) && (await older.count())) await older.locator("summary").click();
   await expect(page.locator(".report-version .ds-diff").first()).toBeVisible();
   // Back returns to the report before, on the same page (the router mounts it again from the URL).
@@ -168,7 +169,12 @@ test("a selected report uses the DS record header, property list and close link,
     const saved = body.revisions[0];
     return { ...body, nextPageToken: "", revisions: [[k1, k3], ["relay"], [k1, k2, "relay"]].map((gateways, i) => ({ ...saved, kind: "CHANGE", revision: 3 - i, event: heardBy(saved.event, gateways) })) };
   }));
+  // A radio opens on its own page; a saved revision of one is still a report here.
   await page.goto("/events/?layer=MESH"); await ready(page);
+  const radio = new URL((await page.locator(".feed-item__title a").first().getAttribute("href"))!, page.url());
+  expect(radio.pathname).toBe("/mesh/node/");
+  await page.route(url => /^\/api\/v1\/events\/meshcore/.test(url.pathname) && !/history/.test(url.pathname), answer(body => heardBy(body, [k1, k3])));
+  await page.goto(`/events/?layer=MESH&record=meshcore%3A${radio.searchParams.get("node")}&revision=3`); await ready(page);
   const detail = page.locator("#browser-detail");
   await expect(detail.locator(".record-header .record-header__title")).toBeVisible();
   await expect(detail.locator(".ds-properties").first()).toBeVisible();

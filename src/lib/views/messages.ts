@@ -14,7 +14,7 @@ import { navigate } from "@sierragridteam/design-system/lib/app";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
 import { autoLoad, isShown } from "../auto-load";
 import { html, nothing, repeat } from "@sierragridteam/design-system/lib/template";
-import { badge, callout, card, moreLink, segmented } from "@sierragridteam/design-system/lib/ui";
+import { badge, callout, card, feedItem, moreLink, segmented } from "@sierragridteam/design-system/lib/ui";
 import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-system/lib/load-more";
 import { reporting, type Delivery, type Read } from "../mesh-packets";
 import {
@@ -120,8 +120,8 @@ export async function mount(ctx: Context) {
           ${s.failed && !s.messages.length ? html`<p><button class="btn btn--outline" data-retry>Try again</button></p>`
             : s.failed ? html`<p class="meta" role="status">Newer messages could not be read; the conversation is as of ${fmt(s.readAt)}.</p>` : nothing}
           ${!s.loading && !s.failed && s.channels !== null && !channels.length && !s.messages.length ? html`<div class="browser-empty"><h2>${NO_CHANNELS.title}</h2><p>${NO_CHANNELS.text}</p></div>` : nothing}
-          ${s.loading && !s.messages.length ? nothing : repeat(heard, (g) => g.channel, (g) => channelView(g.channel, g.messages, listState))}
           ${s.loading && !s.messages.length ? nothing : emptyChannels(empty, listState, s.failed, !heard.length)}
+          ${s.loading && !s.messages.length ? nothing : repeat(heard, (g) => g.channel, (g) => channelView(g.channel, g.messages, listState))}
           ${s.stuck ? html`<p class="meta messages-stuck" role="status">${STUCK}</p>` : nothing}
           ${!s.loading && (s.messages.length || s.next) ? html`<sierra-load-more class="browser-pagination" .props=${{
             hasMore: !!s.next, loading: s.loadingMore, error: s.pageError || undefined,
@@ -129,7 +129,7 @@ export async function mount(ctx: Context) {
           } satisfies LoadMoreProps} @load-more=${(event: Event) => void loadMore(!!(event as CustomEvent<{ manual?: boolean }>).detail?.manual)}></sierra-load-more>` : nothing}
         </section>
         <aside class="messages-aside" aria-label="About these messages">
-          ${card({ variant: "panel", title: "Who was listening", kicker: "Gateway radios", as: "section", actions: moreLink(stateUrl({ ...changeView(state, "reach"), node: "", compare: "", timeExplicit: false }), "What the gateways hear") },
+          ${card({ variant: "panel", title: "Who was listening", kicker: "Gateway radios", as: "section", actions: moreLink(`${stateUrl({ ...changeView(state, "mesh"), node: "", compare: "", timeExplicit: false })}#mesh-week`, "Every gateway's week") },
             html`<p id="message-gateways">${gatewayLine(rep)}</p>`)}
           <details class="report-older messages-about"><summary>About this data</summary>${ABOUT_DATA.map((line) => html`<p>${line}</p>`)}</details>
         </aside>
@@ -139,7 +139,7 @@ export async function mount(ctx: Context) {
 
   /** A channel's name as shown: the service's, and still one line of bounded length. */
   const channelName = (name: string) => nameText(name, CHANNEL_MAX) || "A channel without a name";
-  /** The channels with nothing listed, said once for all of them after the ones with messages: a line, not a heading and a paragraph each. */
+  /** The channels with nothing listed, said once for all of them, before the ones with messages (the quiet ones are the local ones, and would be under a hundred public messages): a line, not a heading and a paragraph each. */
   function emptyChannels(names: string[], listState: ListState, failed: boolean, alone: boolean) {
     if (!names.length || failed) return nothing;
     const empty = channelsEmpty(names, listState);
@@ -153,24 +153,14 @@ export async function mount(ctx: Context) {
     let day = "";
     return html`<section class="channel" aria-labelledby=${id}>
       <h2 id=${id} class="channel__name"><bdi>${channelName(name)}</bdi><span class="meta">${messages.length.toLocaleString("en-US")}${listState.more ? " read so far" : messages.length === 1 ? " message" : " messages"}</span></h2>
-      <ol class="message-list">${repeat(messages, messageKey, (m) => {
+      <ol class="feed message-list">${repeat(messages, messageKey, (m) => {
         const v = messageView(m);
         const heading = v.day !== day ? ((day = v.day), html`<li class="message-day"><h3 class="browser-day">${v.day}</h3></li>`) : nothing;
         // The name and the text are bound as text: lit never parses them, and nothing here turns a URL in them into a link.
-        return html`${heading}<li class="message" data-message=${v.hash}>
-          <time class="message__time" datetime=${v.at}>${v.time}<span class="sr-only"> PT</span></time>
-          <div class="message__body">
-            <p class=${`message__sender${v.senderGiven ? "" : " is-missing"}`}><span class="sr-only">Name as typed: </span><bdi>${v.sender}</bdi></p>
-            <p class="message__text" dir="auto">${v.text}${v.textCut ? html`<span class="text-cut" dir="ltr">${CUT_NOTE.label}<span class="sr-only">${CUT_NOTE.more}</span></span>` : nothing}</p>
-            <p class="message__meta">
-              <span class="message__hops">${v.hops}</span>
-              <span class="message__heard">${v.heardBy === "No copy listed" ? nothing : html`<span class="sr-only">heard by </span>`}${v.heardBy}</span>
-              ${!v.wording.text ? nothing : badge(v.wording.text, v.wording.weak ? { tone: "muted", dot: false } : { tone: "ok" })}
-              ${[v.clock, v.tidied].filter(Boolean).map((label) => html`<span class=${label === v.tidied ? "message__tidied" : "message__clock"}>${badge(label, { tone: "muted", dot: false })}</span>`)}
-              <a class="message__packet" href=${packetUrl(v)}>Its path<span class="sr-only"> to the gateways, packet ${v.hash}</span></a>
-            </p>
-          </div>
-        </li>`;
+        // How it travelled and who heard it are in the packet, which the row opens.
+        return html`${heading}<li class="message" data-message=${v.hash}>${feedItem({ dense: true, level: 4, time: v.time, timeAt: v.at, href: packetUrl(v), trailing: v.hops,
+          title: html`<span class="sr-only">Name as typed: </span><bdi>${v.sender}</bdi>` },
+          html`<p class="message__text" dir="auto">${v.text}${v.textCut ? html`<span class="text-cut" dir="ltr">${CUT_NOTE.label}<span class="sr-only">${CUT_NOTE.more}</span></span>` : nothing}</p>${v.clock || v.tidied ? html`<p class="message__notes">${[v.clock, v.tidied].filter(Boolean).map((label) => html`<span class=${label === v.tidied ? "message__tidied" : "message__clock"}>${badge(label, { tone: "muted", dot: false })}</span>`)}</p>` : nothing}`)}</li>`;
       })}</ol>
     </section>`;
   }

@@ -9,7 +9,7 @@
 import type { Context } from "../context";
 import { data } from "../context";
 import { pageHero } from "../hero";
-import { stateUrl } from "../state";
+import { stateUrl, nodeUrl } from "../state";
 import { httpUrl } from "../render";
 import { humanize, relativeTime, reportFeedProps, typeLabel, type Report } from "../event-model";
 import { regionalTime } from "../time";
@@ -46,7 +46,7 @@ export async function mount(ctx: Context) {
 
   // Where each kind of hit lives in Grid.
   const page = (topic: "roads" | "cameras" | "scanners") => stateUrl({ ...state, topic, layer: "ALL", eventStatus: "current", severity: "", query: "", searchKind: "", record: "", revision: "", browserPages: 1, autoSelect: true, timeExplicit: false });
-  const report = (id: string, mesh: boolean) => stateUrl({ ...state, topic: "events", layer: mesh ? "MESH" : "ALL", eventStatus: "all", severity: "", query: "", searchKind: "", record: id, revision: "", browserPages: 1, autoSelect: true, timeExplicit: false });
+  const report = (id: string, mesh: boolean) => mesh ? nodeUrl(state, id) : stateUrl({ ...state, topic: "events", layer: "ALL", eventStatus: "all", severity: "", query: "", searchKind: "", record: id, revision: "", browserPages: 1, autoSelect: true, timeExplicit: false });
   const revision = (id: string, n: number) => stateUrl({ ...state, topic: "events", layer: "ALL", eventStatus: "all", severity: "", query: "", searchKind: "", record: id, revision: String(n), browserPages: 1, autoSelect: true, timeExplicit: false });
   const scope = (to: ListedKind | "REVISIONS" | "", query: string) => stateUrl({ ...state, query, searchKind: to, browserPages: 1, autoSelect: true, eventStatus: "current", severity: "" });
   const excerpt = (match: Match) => {

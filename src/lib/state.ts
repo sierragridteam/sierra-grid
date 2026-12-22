@@ -30,6 +30,10 @@ export type State = {
   packet?: string;
   packetAt?: string;
   packetKind?: "" | "ADVERT" | "CHANNEL_TEXT" | "CHANNEL_DATA" | "RADIO_CHECK";
+  /** Packets heard: the period a reader opened from a chart (both or neither), and whether packets nobody can read are listed too. */
+  packetsFrom?: string;
+  packetsTo?: string;
+  packetsAll?: boolean;
   /** Messages: the public channel the conversation is filtered to (`Public`, `#fire`), or "" for every channel. */
   channel?: string;
   /** What a gateway hears: the gateway radio the page is about (its public key), or "" for the list of gateways. */
@@ -101,8 +105,13 @@ export function parseState(url: URL, now = Date.now()): State {
   // A packet is named by its hash; `at` says which hearing of it, and is worth nothing without one.
   const packet = topic === "packets" && /^[a-f0-9]{16}$/i.test(get("packet")) ? get("packet").toLowerCase() : "";
   const packetAt = packet && /^\d{4}-\d\d-\d\dT[\d:.]{8,18}Z$/.test(get("at")) && Number.isFinite(Date.parse(get("at"))) ? get("at") : "";
+  // The hours a cell of a chart opened. Whole and bounded, or not at all.
+  const span = topic === "packets" && Number.isFinite(from) && Number.isFinite(to) && from < to && to - from <= 7 * 86400000;
   return {
     topic,
+    packetsFrom: span ? new Date(from).toISOString() : "",
+    packetsTo: span ? new Date(to).toISOString() : "",
+    packetsAll: topic === "packets" && get("show") === "all",
     autoSelect: get("selection") !== "none",
     browserPages: Math.max(1, Math.min(20, Number(get("pages")) || 1)),
     eventStatus: ["current", "all", "ACTIVE", "SCHEDULED", "RESOLVED", "EXPIRED"].includes(get("status")) ? get("status") : "current",
@@ -164,7 +173,7 @@ export function changeView(
     revision: "",
     browserPages: 1,
     autoSelect: true,
-    ...(topic !== state.topic ? { packet: "", packetAt: "", packetKind: "" as const, channel: "", gateway: "", query: "", searchKind: "" as const, preview: "", archiveSource: "", archiveSearch: "", eventStatus: "current", severity: "", layer: "ALL" } : {}),
+    ...(topic !== state.topic ? { packet: "", packetAt: "", packetKind: "" as const, packetsFrom: "", packetsTo: "", packetsAll: false, channel: "", gateway: "", query: "", searchKind: "" as const, preview: "", archiveSource: "", archiveSearch: "", eventStatus: "current", severity: "", layer: "ALL" } : {}),
     ...(!state.timeExplicit ? defaults(topic, now) : {}),
   };
 }
@@ -190,6 +199,8 @@ export function stateUrl(state: State): string {
   if (state.topic === "messages" && state.channel) q.set("channel", state.channel);
   if (state.topic === "reach" && state.gateway) q.set("gateway", state.gateway);
   if (state.topic === "packets") {
+    if (state.packetsFrom && state.packetsTo) { q.set("from", state.packetsFrom); q.set("to", state.packetsTo); }
+    if (state.packetsAll) q.set("show", "all");
     if (state.packetKind) q.set("kind", state.packetKind);
     if (state.packet) { q.set("packet", state.packet); if (state.packetAt) q.set("at", state.packetAt); }
   }
@@ -211,3 +222,16 @@ export function stateUrl(state: State): string {
   const query = q.toString();
   return viewFor(state.topic).path + (query ? "?" + query : "");
 }
+
+/** The page of one radio. Every link to a node goes here: there is one page per radio. */
+export const nodeUrl = (state: State, key: string) =>
+  stateUrl({ ...changeView({ ...state, timeExplicit: false }, "node"), node: key.replace(/^meshcore:/i, "").toLowerCase(), compare: "" });
+/** Where a saved record opens: a radio on its own page, everything else in Events. An old revision of a radio is a record like any other. */
+export const recordUrl = (state: State, id: string, revision = "") =>
+  /^meshcore:[a-f0-9]{64}$/i.test(id) && !revision
+    ? nodeUrl(state, id)
+    : stateUrl({ ...changeView({ ...state, timeExplicit: false }, "events"), layer: "ALL", eventStatus: "all", record: id, revision });
+/** The packets the gateways heard in a period. */
+export const packetsUrl = (state: State, from?: number, to?: number) =>
+  stateUrl({ ...changeView({ ...state, timeExplicit: false }, "packets"), node: "", compare: "",
+    ...(from !== undefined && to !== undefined ? { packetsFrom: new Date(from).toISOString(), packetsTo: new Date(to).toISOString() } : {}) });

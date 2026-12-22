@@ -102,11 +102,13 @@ export function attention(nodes: MeshNode[], archives: Map<string, V1MeshTelemet
       const archive = archives.get(n.key);
       if (archive) {
         const battery = telemetrySeries(archive, "batteryVolts");
-        const recent = battery.points.filter((p) => p.value !== null && p.time >= now - DAY);
-        const latest = recent.at(-1)?.value ?? undefined;
-        if (latest !== undefined && latest !== null) {
-          if (latest < 3.5) issues.push({ severity: "alarm", text: `Battery low · ${latest.toFixed(2)} V` });
-          else if (latest < 3.7) issues.push({ severity: "warn", text: `Battery low · ${latest.toFixed(2)} V` });
+        const known = battery.points.filter((p) => p.value !== null), recent = known.filter((p) => p.time >= now - DAY);
+        // The last reading stands with its age: a battery that was low when the readings stopped is the likeliest reason they stopped.
+        const last = known.at(-1), latest = last?.value;
+        if (last && latest !== undefined && latest !== null) {
+          const when = now - last.time > DAY ? `, read ${ageText(now - last.time)} ago` : "";
+          if (latest < 3.5) issues.push({ severity: "alarm", text: `Battery low · ${latest.toFixed(2)} V${when}` });
+          else if (latest < 3.7) issues.push({ severity: "warn", text: `Battery low · ${latest.toFixed(2)} V${when}` });
           const first = recent[0]?.value;
           if (first !== null && first !== undefined && first - latest > 0.15) issues.push({ severity: "warn", text: `Battery falling · −${(first - latest).toFixed(2)} V in 24 h` });
         }

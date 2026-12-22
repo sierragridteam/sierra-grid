@@ -34,14 +34,12 @@
 /* A route's strip; its chain stretches are the corridor's own bands (design system 0.9.12). */
 .roads-route { display: grid; min-width: 0; }
 @media (forced-colors: active) { .roads-key--chains, .roads-key--band { forced-color-adjust: none; } }
-.roads-schedule { --span: 8; }
-.roads-reports { --span: 4; }
-.roads-signs { --span: 12; }
+.roads-main { --span: 8; }
+.roads-reports { --span: 4; align-self: start; }
 .roads-record { --span: 12; }
 .roads-record-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .roads-record-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .roads-record__when { min-width: 9.5em; }
-.roads-cameras { --span: 12; }
 .roads-feed { display: grid; gap: var(--space-3); }
 .roads-chp-none { margin-top: var(--space-3); }
 .roads-sign-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: var(--space-4); margin-bottom: var(--space-3); }
@@ -65,7 +63,7 @@
 .roads-card__sign { font-family: var(--font-mono); text-transform: uppercase; color: var(--ink-strong); }
 .roads-card__image { display: block; width: 100%; max-width: 18rem; border-radius: var(--radius); }
 .roads-card__more a { font-weight: 600; }
-@media (max-width: 1100px) { .roads-schedule, .roads-reports { --span: 12; } }
+@media (max-width: 1100px) { .roads-main, .roads-reports { --span: 12; } }
 
 /* Weather page: answer, KPIs, the climb, large map, dashboard. */
 .weather-kpis, .weather-climb { margin-bottom: var(--space-4); }
@@ -76,10 +74,8 @@
 .weather-key { display: inline-block; flex: none; }
 .weather-key--area { width: 1rem; height: 0.75rem; border: 1.5px solid var(--key); background: color-mix(in oklab, var(--key) 22%, transparent); border-radius: 2px; }
 .weather-key--dot { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--key); }
-.weather-hours { --span: 8; }
-.weather-alerts { --span: 4; }
-.weather-week { --span: 8; }
-.weather-fire { --span: 4; }
+.weather-main { --span: 8; }
+.weather-side { --span: 4; }
 .weather-feed { display: grid; gap: var(--space-3); }
 .weather-week .ds-days, .weather-hours .ds-heatmap { margin-top: var(--space-4); }
 .weather-footnote { margin-top: var(--space-4); }
@@ -92,7 +88,7 @@
 .weather-card__facts dt { font-size: var(--fs-label); color: var(--ink-secondary); text-transform: uppercase; letter-spacing: 0.06em; }
 .weather-card__facts dd { margin: 0; color: var(--ink-strong); font-variant-numeric: tabular-nums; }
 .weather-card__more a { font-weight: 600; }
-@media (max-width: 1100px) { .weather-hours, .weather-alerts, .weather-week, .weather-fire { --span: 12; } }
+@media (max-width: 1100px) { .weather-main, .weather-side { --span: 12; } }
 
 /* Wildfires and Power: answer, KPIs, live panels, map, the season's record. */
 .conditions-kpis, .conditions-live { margin-bottom: var(--space-4); }

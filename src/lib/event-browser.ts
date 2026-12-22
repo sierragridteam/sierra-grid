@@ -10,7 +10,7 @@ import { defineLoadMore, type LoadMoreProps } from "@sierragridteam/design-syste
 import type { Context } from "./context";
 import { data } from "./context";
 import type { EventQuery } from "@sierragridteam/sdk";
-import { stateUrl, defaults } from "./state";
+import { stateUrl, defaults, nodeUrl } from "./state";
 import { countLine } from "./search-model";
 import { eventTypes, natureCounts, newestFirst, reportFeedProps, type Report, type Revision } from "./event-model";
 import { reportDetail } from "./event-detail";
@@ -21,7 +21,10 @@ type Entry = { report: Report; revision?: Revision };
 const MAX_PAGES = 20;
 const selectionSchema = { record: param.string(""), revision: param.string(""), selection: param.oneOf(["auto", "none"], "auto") };
 type Selection = { record: string; revision: string; selection: "auto" | "none" };
+/** A radio has its own page; only one of its old revisions opens here. */
+const isRadio = (id: string) => /^meshcore:[a-f0-9]{64}$/i.test(id);
 export function reportLink(ctx: Context, report: Report, revision?: Revision) {
+  if (isRadio(report.id) && !revision) return nodeUrl(ctx.state, report.id);
   return stateUrl({ ...ctx.state, record: report.id, autoSelect: true, revision: revision ? String(revision.revision) : "" });
 }
 export async function mount(ctx: Context) {
@@ -33,6 +36,7 @@ export async function mount(ctx: Context) {
   if (state.query && !state.record) return void navigate(stateUrl({ ...state, topic: "search", searchKind: state.mode === "history" ? "REVISIONS" : "", layer: "ALL", eventStatus: "current", severity: "", revision: "", mode: "now", timeExplicit: false, browserPages: 1, autoSelect: true }), { replace: true });
   if (state.query) { state.query = ""; history.replaceState(history.state, "", stateUrl(state)); }
   if (state.topic === "changes") return void navigate(stateUrl({ ...state, topic: "events", ...defaults("events"), mode: "now", eventStatus: state.record ? state.eventStatus : "all", timeExplicit: false }), { replace: true });
+  if (isRadio(state.record) && !state.revision) return void navigate(nodeUrl(state, state.record), { replace: true });
   const archive = state.mode === "history";
   const allTypes = state.topic === "events";
   const layer = allTypes ? state.layer : state.topic === "roads" ? "ROAD_INCIDENT" : state.topic;
@@ -63,7 +67,7 @@ ${allTypes || !archive ? html`        <form class="browser-filters" aria-label="
         <h2 class="sr-only">${archive ? "Revisions" : "Reports"}</h2><div class="browser-count"><p id="browser-count" class="meta" role="status">${countLine({ loading: s.loading, error: !!s.error, archive, loaded: s.entries.length, more: !!s.token, ...(archive ? {} : natureCounts(s.entries.map(entry => entry.report))) })}</p>${filtered ? html`<button type="button" class="filter-reset" @click=${reset}>Reset</button>` : nothing}</div>
         <div id="browser-list" class="feed">${repeat(shown, key, (entry, index) => html`
           ${archive && (index === 0 || day(entry) !== day(shown[index - 1])) ? html`<h3 class="browser-day">${day(entry)}</h3>` : nothing}
-          ${feedItem({ ...reportFeedProps(entry.report, reportLink(ctx, entry.report, entry.revision), entry.revision), selected: entry.report.id === s.record && (!s.revision || String(entry.revision?.revision) === s.revision), onSelect: () => select({ record: entry.report.id, revision: entry.revision ? String(entry.revision.revision) : "", selection: "auto" }) })}
+          ${feedItem({ ...reportFeedProps(entry.report, reportLink(ctx, entry.report, entry.revision), entry.revision), selected: entry.report.id === s.record && (!s.revision || String(entry.revision?.revision) === s.revision), onSelect: isRadio(entry.report.id) && !entry.revision ? undefined : () => select({ record: entry.report.id, revision: entry.revision ? String(entry.revision.revision) : "", selection: "auto" }) })}
         `)}</div>
         ${s.error ? callout(html`${s.error}<button class="btn btn--outline" data-retry>Retry reports</button>`, { tone: "brass" }) : s.loading || s.entries.length ? nothing : html`<div class="browser-empty"><h2>No ${archive ? "revisions" : "matching reports"} returned</h2><p>${archive ? "No revisions returned for this type and period. This does not establish that nothing happened." : "Try all statuses or browse earlier reports. An empty result does not establish clear conditions."}</p>${archive ? moreLink(destination(false), "Check current reports") : state.eventStatus !== "all" ? moreLink(stateUrl({ ...state, eventStatus: "all", record: "", revision: "", browserPages: 1 }), "Include past reports") : nothing}</div>`}
         ${!s.loading && !s.error && s.entries.length ? html`<sierra-load-more class="browser-pagination" .props=${{
@@ -140,10 +144,12 @@ ${allTypes || !archive ? html`        <form class="browser-filters" aria-label="
   try {
     do { await load(); } while (!signal.aborted && token && pages < (state.browserPages || 1));
     if (signal.aborted) return;
-    if (!state.record && state.autoSelect !== false && entries.length && matchMedia("(min-width: 1100px)").matches) {
-      const first = entries[0];
+    if (!state.record && state.autoSelect !== false && matchMedia("(min-width: 1100px)").matches) {
+      const first = entries.find(entry => !isRadio(entry.report.id) || entry.revision);
+      if (first) {
       state.record = first.report.id; state.revision = first.revision ? String(first.revision.revision) : "";
       history.replaceState(history.state, "", stateUrl(state));
+      }
     }
   } catch { if (!signal.aborted) store.set({ error: "Reports could not be retrieved. Your filters are retained." }); }
   if (signal.aborted) return;

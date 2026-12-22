@@ -150,17 +150,11 @@ export async function mount(ctx: Context) {
         <div id="weather-map"></div>
       </section>
       <div class="dashboard weather-dashboard">
+        <div class="dashboard__stack weather-main">
         ${card({ variant: "panel", title: "Hour by hour, by town", kicker: "Hourly forecast, highest town first", as: "section", class: "weather-hours" },
           forecasts.length ? html`${segmented({ name: "weather-metric", label: "Measurement", value: s.metric, onChange: (value) => store.set({ metric: value as Metric }),
               options: [{ value: "temperature", label: "Temperature" }, { value: "chance", label: "Chance of precip" }, { value: "rain", label: "Precip amount" }, { value: "snow", label: "Snowfall" }, { value: "gust", label: "Gusts" }] })}
             ${hours(s, towns, u)}` : html`<p class="meta">${s.loaded ? "No hourly forecast returned." : "Loading forecast…"}</p>`)}
-        ${card({ variant: "panel", title: "Alerts", kicker: `${alerts.length} in effect or coming`, as: "section", class: "weather-alerts" },
-          alerts.length ? html`<div class="feed weather-feed">${alerts.map((a) => feedItem({
-              title: a.headline, href: recordUrl(a.id), level: 3,
-              severity: { tone: alertTone(a.severity), label: a.status === "ACTIVE" ? sentence(a.severity.toLowerCase()) : "Coming" },
-              when: sentence(alertWindow(a, s.now, when)), source: a.provenance.sourceName,
-            }))}</div>`
-            : html`<p class="meta">${!s.loaded ? "Loading alerts…" : s.errors.includes("weather alerts") ? "Alerts are unavailable; this is not an all-clear." : "No watches, warnings or advisories for this area."}</p>`)}
         ${card({ variant: "panel", title: `The week in ${name(s.town) || "town"}`, kicker: "Daily forecast", as: "section", class: "weather-week",
             source: selected ? `${selected.source} · issued ${when(selected.issuedAt)} PT. A forecast for the town's grid cell, not the whole corridor.` : undefined },
           html`${c ? segmented({ name: "weather-location", label: "Town", value: s.town, onChange: (value) => store.set({ town: value }),
@@ -169,6 +163,15 @@ export async function mount(ctx: Context) {
               label: d.label, icon: weatherIcon(d.note), high: d.high === undefined ? "—" : u.temp(d.high), low: d.low === undefined ? undefined : u.temp(d.low),
               note: d.note, chance: d.chance, title: d.title })) })
             : html`<p class="meta">${s.loaded ? "No daily forecast returned for this town." : "Loading forecast…"}</p>`}`)}
+        </div>
+        <div class="dashboard__stack weather-side">
+        ${card({ variant: "panel", title: "Alerts", kicker: `${alerts.length} in effect or coming`, as: "section", class: "weather-alerts" },
+          alerts.length ? html`<div class="feed weather-feed">${alerts.map((a) => feedItem({
+              title: a.headline, href: recordUrl(a.id), level: 3,
+              severity: { tone: alertTone(a.severity), label: a.status === "ACTIVE" ? sentence(a.severity.toLowerCase()) : "Coming" },
+              when: sentence(alertWindow(a, s.now, when)), source: a.provenance.sourceName,
+            }))}</div>`
+            : html`<p class="meta">${!s.loaded ? "Loading alerts…" : s.errors.includes("weather alerts") ? "Alerts are unavailable; this is not an all-clear." : "No watches, warnings or advisories for this area."}</p>`)}
         ${card({ variant: "panel", title: "Fire and burning", kicker: "Fire weather and burn day", as: "section", class: "weather-fire" },
           html`${propertyList({ label: "Fire weather and burn day", items: [
               { label: "Fire weather", value: c ? html`${badge(c.fireWeather?.state && c.fireWeather.state !== "normal" ? sentence(c.fireWeather.state.replaceAll("_", " ")) : "Normal", { tone: c.fireWeather?.state && c.fireWeather.state !== "normal" ? "alarm" : "ok" })}${c.fireWeather?.headline ? html` ${c.fireWeather.headline}` : nothing}` : undefined, missing: "Not reported" },
@@ -176,6 +179,7 @@ export async function mount(ctx: Context) {
                 label: b.areaLabel || "Burn day", value: html`<a href=${recordUrl(b.id, "BURN_STATUS")}>${badge(yes ? "Burn day" : no ? "No burning" : "Not known", { tone: yes ? "ok" : no ? "elevated" : "muted" })}</a>${(b.burnStatus as any)?.calfireStatus === "CALFIRE_PERMIT_REQUIRED" ? " · permit required" : ""}` }; }),
             ] })}
 `)}
+        </div>
       </div>
       <p class="meta weather-footnote" data-page-updated>Forecasts and alerts from the National Weather Service; burn day from the county burn lines and CAL FIRE. Updated ${s.updatedAt ? when(s.updatedAt) : "—"} PT, refreshes every 5 minutes.</p>`;
   }, { signal });

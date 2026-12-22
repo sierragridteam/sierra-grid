@@ -373,3 +373,15 @@ export function mapFeatures(g: GatewayHears): Feature[] {
   }
   return [...lines, ...points];
 }
+
+/**
+ * How usual the way a packet came in is: the share of a gateway's packets, in
+ * the last day it answers for, that reached it through the same last repeater.
+ * Undefined for a packet from before that day, or a repeater not told apart.
+ */
+export function lastHopShare(answer: HeardFrom | undefined, copy: { radio: { id: string }; heardAt: string; path: { prefix: string; node: { id: string } | null }[] }): number | undefined {
+  const last = copy.path.at(-1), radio = answer?.radios.find((r) => nodeKey(r.radio.id) === nodeKey(copy.radio.id));
+  if (!answer || !last?.node || !radio?.packets || !(Date.parse(copy.heardAt) >= Date.parse(answer.from))) return undefined;
+  const through = radio.heardFrom.filter((h) => h.node && nodeKey(h.node.id) === nodeKey(last.node!.id)).reduce((n, h) => n + h.packets, 0);
+  return through ? through / radio.packets : undefined;
+}

@@ -452,6 +452,14 @@ function messageSections(): StaticSection[] {
   }];
 }
 
+/** One radio: its page is told apart by a query, so what is built describes any of them. */
+function nodeSections(): StaticSection[] {
+  return [{
+    id: "node-about", title: "What this page shows",
+    lead: "One radio on the mesh: when it was busy, quiet or not being listened to over the last seven days, the radios it exchanges packets with, and the readings a monitor took from it. A gateway radio also shows which repeaters it receives directly. An hour without a record is an hour nobody was listening, not an hour of silence.",
+    entries: [],
+  }];
+}
 /** What a gateway hears: a day of radio links, described and not reproduced. */
 function reachSections(): StaticSection[] {
   return [{
@@ -509,6 +517,7 @@ export function staticSections(view: ViewId, snap: Snapshot, paths: Partial<Reco
     case "mesh": return meshSections(snap);
     case "messages": return messageSections();
     case "reach": return reachSections();
+    case "node": return nodeSections();
     case "packets": return packetSections();
     case "sources": return sourceSections(snap);
     case "scanners": return scannerSections(snap);

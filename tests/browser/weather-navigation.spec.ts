@@ -61,10 +61,10 @@ test("page hierarchy is not a browsing trail and unchanged DST bounds stay exact
   );
   await page.locator('.grid-sidebar [data-view="mesh"]').click();
   await ready(page);
-  // A node opens its report on the Events page (the old node page is gone).
-  await page.locator("#mesh-node-rows a").first().click();
+  // A radio has a page of its own.
+  await page.locator("#mesh-week .ds-heatmap__label a").first().click();
   await ready(page);
-  expect(new URL(page.url()).searchParams.get("record")).toMatch(/^meshcore:/);
+  expect(new URL(page.url()).searchParams.get("node")).toMatch(/^[0-9a-f]{64}$/);
   await page.locator('.grid-sidebar [data-view="weather"]').click();
   await ready(page);
   await expect(page.locator("#trail")).toBeHidden();

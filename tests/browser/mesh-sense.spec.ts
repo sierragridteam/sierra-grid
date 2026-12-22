@@ -1,0 +1,104 @@
+/** The mesh pages as a reader moves through them: sense, notice, ask. Live data, so what is asserted is structure and where things lead. */
+import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+const phone = { width: 390, height: 844 };
+const week = (page: Page) => page.locator("#mesh-week");
+const cells = "a.ds-heatmap__cell";
+const settled = async (page: Page) => {
+  await expect(page.locator(".mesh-kpis .stat").first()).toBeVisible({ timeout: 30000 });
+  await expect(week(page).locator(cells).first()).toBeVisible({ timeout: 30000 });
+};
+const fits = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+const accessible = async (page: Page) => expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 160)}`)).toEqual([]);
+
+test("Mesh answers in its title, and a cell opens the packets of its hour, marked in the same week", async ({ page }) => {
+  await page.goto("/mesh/"); await settled(page);
+  await expect(page.locator("h1")).toHaveText(/nodes (active )?in the last hour$/);
+  const cell = week(page).locator(cells).last(), href = new URL((await cell.getAttribute("href"))!, page.url());
+  expect(Date.parse(href.searchParams.get("to")!) - Date.parse(href.searchParams.get("from")!)).toBe(3_600_000);
+  await cell.click();
+  await expect(page).toHaveURL(/\/mesh\/packets\/\?from=/);
+  await expect(page.locator("h1")).toHaveText(/^\w+day \d\d:00 to \d\d:00$/);
+  await expect(page.locator(".packets-week .is-selected")).toHaveCount(1, { timeout: 30000 });
+  await accessible(page);
+});
+
+test("the week is one tab stop a strip, and the arrow keys move in it", async ({ page }) => {
+  await page.goto("/mesh/packets/");
+  const strip = page.locator(".packets-week");
+  await expect(strip.locator(cells).first()).toBeVisible({ timeout: 30000 });
+  await expect(strip.locator(`${cells}[tabindex="0"]`)).toHaveCount(1);
+  const start = strip.locator(`${cells}[data-row="2"][data-column="5"]`);
+  await start.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(strip.locator(`${cells}[data-row="2"][data-column="6"]`)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(strip.locator(`${cells}[data-row="3"][data-column="6"]`)).toBeFocused();
+});
+
+test("a radio opens from its row; a gateway says what it hears, and Back returns", async ({ page }) => {
+  await page.goto("/mesh/"); await settled(page);
+  const gateway = week(page).locator(".ds-heatmap").first().locator(".ds-heatmap__label a").first();
+  await gateway.click();
+  await expect(page).toHaveURL(/\/mesh\/node\/\?node=[0-9a-f]{64}$/);
+  await expect(page.locator(".record-header__tags, .record-header").first()).toContainText("Gateway", { timeout: 30000 });
+  await expect(page.locator("#neighbours")).toContainText("What it hears");
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.locator("#trail [aria-current]")).toHaveText(await page.locator("h1").innerText());
+  await accessible(page);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/mesh\/$/);
+});
+
+test("old addresses lead to the radio's page", async ({ page }) => {
+  await page.goto("/mesh/"); await settled(page);
+  const key = new URL((await week(page).locator(".ds-heatmap__label a").first().getAttribute("href"))!, page.url()).searchParams.get("node")!;
+  for (const old of [`/mesh/?node=${key}`, `/mesh/reach/?gateway=${key}`, `/events/?layer=MESH&record=meshcore%3A${key}`]) {
+    await page.goto(old);
+    await expect(page, old).toHaveURL(`/mesh/node/?node=${key}`);
+  }
+  await page.goto("/mesh/reach/");
+  await expect(page).toHaveURL(/\/mesh\/$/);
+});
+
+test("Packets lists what can be read and counts the rest, one press away", async ({ page }) => {
+  await page.goto("/mesh/packets/");
+  const rows = page.locator("#packet-rows .packet-item");
+  await expect(rows.first()).toBeVisible({ timeout: 30000 });
+  await expect(page.locator("#packet-count")).toHaveText(/^\d+ readable of [\d,]+/);
+  const readable = await rows.count();
+  // On a wide screen the newest is open beside the list, without a step of history.
+  await expect(page.locator(".packet-detail .record")).toBeVisible();
+  await expect(page.locator(".packet-item .is-selected")).toHaveCount(1);
+  await page.getByRole("link", { name: /^Show all/ }).click();
+  await expect(page).toHaveURL(/show=all/);
+  await expect.poll(() => rows.count(), { timeout: 30000 }).toBeGreaterThan(readable);
+});
+
+test("hours nobody listened are said to be that, never an empty mesh", async ({ page }) => {
+  const at = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 48 * 3_600_000, iso = (t: number) => new Date(t).toISOString();
+  await page.route(/\/api\/v1\/mesh\/delivery/, async (route) => {
+    const response = await route.fetch(), body = await response.json();
+    await route.fulfill({ response, json: { ...body, activity: (body.activity ?? []).filter((a: any) => Date.parse(a.start) !== at) } });
+  });
+  await page.route(/\/api\/v1\/mesh\/packets\?/, async (route) => {
+    const response = await route.fetch(), body = await response.json();
+    await route.fulfill({ response, json: { ...body, packets: [], truncated: false, nextBefore: "" } });
+  });
+  await page.goto(`/mesh/packets/?from=${iso(at)}&to=${iso(at + 3_600_000)}`);
+  await expect(page.locator(".browser-empty")).toContainText("Not listening", { timeout: 30000 });
+  await expect(page.locator(".packets-week .is-selected")).toHaveClass(/is-off/);
+});
+
+test("on a phone nothing runs past the screen and a cell is wide enough to press", async ({ page }) => {
+  await page.setViewportSize(phone);
+  await page.goto("/mesh/"); await settled(page); await fits(page);
+  const key = new URL((await week(page).locator(".ds-heatmap__label a").first().getAttribute("href"))!, page.url()).searchParams.get("node")!;
+  await accessible(page);
+  await page.goto(`/mesh/node/?node=${key}`);
+  await expect(page.locator("#week .ds-heatmap")).toBeVisible({ timeout: 30000 }); await fits(page);
+  expect((await page.locator(`#week ${cells}`).first().boundingBox())!.width).toBeGreaterThan(24);
+  await page.goto("/mesh/packets/");
+  await expect(page.locator("#packet-rows .packet-item").first()).toBeVisible({ timeout: 30000 }); await fits(page);
+});

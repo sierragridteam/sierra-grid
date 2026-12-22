@@ -306,3 +306,13 @@ test("a node no gateway was asked about is not known, never unheard", () => {
   const asked = reachOfView({ from: "2026-12-09T20:00:00Z", to: "2026-12-10T20:00:00Z", node, adverts: 0, advertsCapped: false, radiosAsked: 2, radios: [] });
   assert.equal(asked.title, "No gateway recorded it");
 });
+
+test("how usual a route is: only within the day answered for, and only for a repeater told apart", async () => {
+  const { lastHopShare } = await import("../src/lib/mesh-reach.ts");
+  const node = { id: "meshcore:aa" }, answer = { from: "2026-12-21T00:00:00Z", to: "2026-12-22T00:00:00Z", radios: [{ radio: { id: "g" }, packets: 200, heardFrom: [{ node, packets: 40 }, { node, packets: 10 }, { node: null, packets: 100 }] }] };
+  const copy = (at, last) => ({ radio: { id: "g" }, heardAt: at, path: [{ prefix: "aa", node: last }] });
+  assert.equal(lastHopShare(answer, copy("2026-12-21T05:00:00Z", node)), 0.25);
+  assert.equal(lastHopShare(answer, copy("2026-12-20T05:00:00Z", node)), undefined);
+  assert.equal(lastHopShare(answer, copy("2026-12-21T05:00:00Z", null)), undefined);
+  assert.equal(lastHopShare(undefined, copy("2026-12-21T05:00:00Z", node)), undefined);
+});

@@ -72,6 +72,15 @@ export const views = [
     chart: false,
   },
   {
+    id: "node",
+    path: "/mesh/node/",
+    label: "Radio",
+    module: "node",
+    defaultMode: "now",
+    days: 1,
+    chart: false,
+  },
+  {
     id: "packets",
     path: "/mesh/packets/",
     label: "Packets heard",
@@ -164,7 +173,7 @@ export const views = [
 ] as const;
 export type View = (typeof views)[number];
 /** Pages under Mesh: the sidebar keeps Mesh marked on them and their trail leads back to it. */
-export const MESH_PAGES: readonly string[] = ["messages", "reach", "packets"];
+export const MESH_PAGES: readonly string[] = ["messages", "reach", "node", "packets"];
 export type ViewId = View["id"];
 export const viewFor = (id: string): View =>
   views.find((v) => v.id === id) ?? views[0];

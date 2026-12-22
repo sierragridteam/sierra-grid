@@ -1,20 +1,10 @@
-/**
- * The mesh view is the network overview. A node's measurements and history live
- * in its report (Events), so an old `?node=` link redirects there.
- */
+/** The section's home. An old `?node=` link goes to that radio's own page. */
 import { navigate } from "@sierragridteam/design-system/lib/app";
 import { mountNetwork } from "./mesh-network";
 import type { Context } from "../context";
-import { stateUrl } from "../state";
-
-/** The report URL for a mesh node (its event id is `meshcore:<public key>`). */
-export const nodeReportUrl = (state: Context["state"], key: string) =>
-  stateUrl({ ...state, topic: "events", layer: "MESH", record: `meshcore:${key}`, revision: "", node: "", compare: "", autoSelect: true, timeExplicit: false });
+import { nodeUrl } from "../state";
 
 export async function mount(ctx: Context) {
-  if (ctx.state.node) {
-    void navigate(nodeReportUrl(ctx.state, ctx.state.node), { replace: true });
-    return;
-  }
+  if (ctx.state.node) return void navigate(nodeUrl(ctx.state, ctx.state.node), { replace: true });
   return mountNetwork(ctx);
 }

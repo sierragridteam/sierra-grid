@@ -77,3 +77,11 @@ test("error rate is errors over everything received, per hour", () => {
   assert.ok(values.length > 0);
   for (const v of values) assert.ok(Math.abs(v - 25) < 1e-9, `got ${v}`);
 });
+
+test("a battery that was low when its readings stopped is still said, with its age", () => {
+  const n = node({ key: "c", name: "Camp", lastRelayedAt: now - H, admin: { lastSuccessAt: now - 60 * H } });
+  const [a] = attention([n], new Map([["c", archive([sample(now - 70 * H, { batteryVolts: 3.6 }), sample(now - 60 * H, { batteryVolts: 3.3 })])]]), now);
+  assert.equal(a.worst, "alarm");
+  assert.match(a.issues.find((i) => /Battery low/.test(i.text)).text, /^Battery low · 3\.30 V, read .+ ago$/);
+  assert.ok(!a.issues.some((i) => /falling/.test(i.text)));
+});

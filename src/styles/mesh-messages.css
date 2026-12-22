@@ -1,5 +1,5 @@
 /* Messages on public channels: a conversation a channel at a time beside what a reader needs to
-   weigh it; what one gateway hears; and the heard-by block of a node's report. Domain composition only: type, colour and
+   weigh it. Domain composition only: type, colour and
    spacing are the design system's tokens. */
 .messages-warning { margin-bottom: var(--space-4); }
 .messages-layout { align-items: start; gap: var(--space-6); }
@@ -18,93 +18,32 @@
 .channel__name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0; padding-bottom: var(--space-2); border-bottom: var(--border); overflow-wrap: anywhere; }
 .channel__name .meta { font-family: var(--font-ui); font-weight: var(--fw-regular); }
 .channel__name bdi { min-width: 0; }
-/* Channels with nothing listed: one statement after the conversation, not a section each. */
-.channels-empty { margin-top: var(--space-5); padding-top: var(--space-3); border-top: var(--border); min-width: 0; overflow-wrap: anywhere; }
-.channels-empty--alone { margin-top: var(--space-3); }
+/* Channels with nothing listed: one statement before the conversation, not a section each. */
+.channels-empty { margin-top: var(--space-3); min-width: 0; overflow-wrap: anywhere; }
 .messages-stuck { margin: var(--space-3) 0 0; }
 .channel__empty { margin: 0 0 var(--space-2); max-width: 70ch; color: var(--ink-secondary); font-size: var(--fs-ui); }
 .channel__empty strong { color: var(--ink-strong); font-weight: var(--fw-semibold); }
 
-/* A message: when it was heard, then who it says it is from, what it says, and how it travelled.
-   The text is the largest thing in the row; everything about its journey is one quiet line. */
+/* A message is the design system's dense row; its text is the largest thing in it, whole, and never wider than the page. */
 .message-list { margin: 0; padding: 0; list-style: none; }
 .message-day .browser-day { margin: 0; }
-.message { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); column-gap: var(--space-3); padding-block: var(--space-3); border-bottom: var(--border-soft); }
-.message__time { padding-top: 1px; font-size: var(--fs-small); font-variant-numeric: tabular-nums; color: var(--ink-secondary); }
-/* A stranger's text never widens the page: it wraps anywhere, and what still will not fit (a glyph drawn outside its box) is clipped. */
-.message__body { display: grid; gap: 2px; min-width: 0; }
-.message__sender, .message__text { overflow: hidden; overflow: clip; }
+.message :is(.feed-item__title, .message__text) { min-width: 0; overflow: clip; overflow-wrap: anywhere; }
+.message .feed-item__title { color: var(--ink-secondary); font-size: var(--fs-small); }
+.message__text { max-width: 70ch; margin: 0; color: var(--ink-strong); font-size: var(--fs-body); white-space: pre-line; }
+.message__notes { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
 /* Where the page cut a text: a small label after it, never to be taken for something typed. */
 .text-cut { display: inline-block; margin-left: var(--space-2); padding: 0 var(--space-1); border: var(--border); border-radius: var(--radius-sm); color: var(--ink-secondary); font-family: var(--font-ui); font-size: var(--fs-label); font-weight: var(--fw-regular); letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; vertical-align: 0.1em; }
-.message__body > * { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.message__sender { font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--ink-secondary); }
-.message__sender.is-missing { font-weight: var(--fw-regular); font-style: italic; }
-.message__text { max-width: 70ch; color: var(--ink-strong); font-size: var(--fs-body); white-space: pre-line; }
-.message__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); margin-top: var(--space-1); color: var(--ink-secondary); font-size: var(--fs-small); }
-.message__hops { color: var(--ink-strong); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 @media (max-width: 720px), (pointer: coarse) {
-  .message__packet, .channels-empty .link-more { min-width: 44px; }
-  .message__packet, .messages-main .filter-reset, .channel .link-more, .channels-empty .link-more, .messages-aside .link-more { display: inline-flex; align-items: center; min-height: 44px; }
-  .message__meta { row-gap: 0; }
+  .messages-main .filter-reset, .channels-empty .link-more, .messages-aside .link-more { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }
-@media (max-width: 720px) {
-  .message { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
-}
-
-/* What a gateway hears: the map of one gateway with its list beside it, or the list of gateways to choose from. */
+/* A choice between gateways by name: each is a full-height target, wraps to the next row, and a long name is cut. */
 .reach-switch { margin: 0 0 var(--space-4); min-width: 0; max-width: 100%; overflow: hidden; }
-/* A gateway's name is typed by its owner: each choice is a full-height target, wraps to the next row, and a long name is cut. */
 .reach-switch .segmented { display: block; max-width: 100%; overflow: visible; }
 .reach-switch .segmented fieldset { display: inline-flex; flex-wrap: wrap; width: auto; min-width: 0; max-width: 100%; }
 .reach-switch .segmented__option { flex: 0 1 auto; min-width: 44px; min-height: 44px; max-width: min(100%, 18rem); }
 .reach-switch .segmented__option > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reach-switch--link .link-more { display: inline-flex; align-items: center; min-height: 44px; }
-.reach-window { margin: 0; }
-.reach-layout { align-items: start; gap: var(--space-5); margin-bottom: var(--space-5); overflow-wrap: anywhere; }
-.reach-map-section { display: grid; gap: var(--space-2); min-width: 0; }
-.reach-map-section > * { margin: 0; }
-.reach-state, .reach-statement { display: grid; gap: var(--space-3); justify-items: start; margin-bottom: var(--space-5); padding: var(--space-5); border: var(--border); border-radius: var(--radius); color: var(--ink-secondary); overflow-wrap: anywhere; }
-.reach-state p, .reach-statement p, .reach-none { margin: 0; max-width: 60ch; }
-.reach-statement h2 { margin: 0; font-family: var(--font-ui); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink-strong); }
-.reach-key--gateway { width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--chart-lake); }
-.reach-aside { display: grid; gap: var(--space-4); min-width: 0; }
-.reach-aside > * { min-width: 0; max-width: 100%; }
-/* A name typed into a radio can be one long word: a title wraps, and what will not fit its line is clipped, never the page's width. */
-.reach-aside :is(h2, h3) { min-width: 0; max-width: 100%; overflow: hidden; overflow: clip; overflow-wrap: anywhere; }
-.reach-pick { min-width: 0; max-width: 100%; }
-.reach-pick bdi, .reach-choice bdi { min-width: 0; overflow-wrap: anywhere; }
-.reach-card { max-width: 16rem; overflow-wrap: anywhere; }
-.reach-card > * { margin: 0; }
-.reach-list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.reach-list li { display: grid; gap: 1px; min-width: 0; font-size: var(--fs-small); overflow-wrap: anywhere; }
-.reach-list li a { font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
-.reach-list--prefixes code { margin-right: var(--space-2); color: var(--ink-strong); }
-.reach-more { margin-top: var(--space-3); }
-.reach-more > ul { margin-top: var(--space-3); }
-.reach-sub { margin: var(--space-4) 0 var(--space-2); font-family: var(--font-ui); font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
-.reach-footnote { margin-top: var(--space-4); max-width: 90ch; }
-/* The gateways to choose from: a name that leads to its page, and a line about it. */
-.reach-choices { display: grid; gap: 0; margin: 0 0 var(--space-4); padding: 0; list-style: none; max-width: 60rem; border-top: var(--border-soft); }
-.reach-choices li { display: grid; gap: 2px; min-width: 0; padding-block: var(--space-3); border-bottom: var(--border-soft); overflow-wrap: anywhere; }
-.reach-choice { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-/* A node's report: which gateways hear its announcements. */
-/* One column that may be narrower than its longest label: a chip wraps instead of widening the block past its card. */
-.report-heard { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
-.report-heard__chips .badge { white-space: normal; }
-.report-heard > * { margin: 0; }
-.report-heard__answer { color: var(--ink-strong); font-weight: var(--fw-semibold); }
-.report-heard__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: 0; list-style: none; }
-.report-heard__list li { display: grid; gap: 1px; min-width: 0; font-size: var(--fs-small); }
-.report-heard__list li a { font-size: var(--fs-ui); font-weight: var(--fw-semibold); }
-@media (max-width: 720px), (pointer: coarse) {
-  .reach-pick, .reach-choice, .report-heard__list li a, .mesh-relay__hears a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
-  .reach-state .btn, .report-heard .btn { min-height: 44px; min-width: 44px; }
-  .reach-more > summary { min-height: 44px; display: flex; align-items: center; }
-}
 
 /* "About this data": the page's sentences, once, folded (the report's own details style). */
-.messages-about, .reach-about { display: grid; gap: var(--space-3); }
-.messages-about > p, .reach-about > p { margin: 0 0 var(--space-3); max-width: 75ch; color: var(--ink-secondary); font-size: var(--fs-ui); }
-.reach-list--prefixes li, .reach-list .meta, .message__meta, .report-heard__chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
-.report-heard__chips { margin: 0; }
-@media (max-width: 720px), (pointer: coarse) { .messages-about > summary, .reach-about > summary { min-height: 44px; display: flex; align-items: center; } }
+.messages-about { display: grid; gap: var(--space-3); }
+.messages-about > p { margin: 0 0 var(--space-3); max-width: 75ch; color: var(--ink-secondary); font-size: var(--fs-ui); }
+@media (max-width: 720px), (pointer: coarse) { .messages-about > summary { min-height: 44px; display: flex; align-items: center; } }

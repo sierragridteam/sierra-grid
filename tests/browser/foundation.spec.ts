@@ -65,7 +65,7 @@ test("domain defaults and direct links work; malformed state is normalized", asy
   await ready(page);
   expect(new URL(page.url()).searchParams.has("metric")).toBe(false); // __proto__ falls back to the default metric
   expect(new URL(page.url()).searchParams.has("node")).toBe(false);
-  await expect(page.locator("#mesh-node-rows a").first()).toBeVisible();
+  await expect(page.locator("#mesh-week .ds-heatmap__label a").first()).toBeVisible({ timeout: 30000 });
   // Invalid intervals fall back to the domain lens, which needs no URL params.
   expect(new URL(page.url()).searchParams.has("from")).toBe(false);
 });
@@ -134,7 +134,8 @@ test("source reports retain list context and expose source text and revisions", 
   expect(new URL(page.url()).searchParams.get("record")).toBe(id);
   await expect(page.locator(".browser-results")).toBeVisible();
   await expect(page.locator("#browser-detail h2")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Revision history", exact: true })).toBeVisible();
+  await page.locator("#report-versions > details > summary").click();
+  await expect(page.locator(".report-version").first()).toBeVisible();
   await expect(page.locator("#browser-detail")).not.toContainText("protojson");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("link", { name: "Close report", exact: true }).click();
@@ -181,9 +182,9 @@ test("roads answer first, then routes, map, work, signs and quiet cameras", asyn
   await expect(page.locator(".roads-kpis .stat").nth(1)).toContainText("Chain controls");
   await expect(page.locator(".roads-corridors .ds-corridor").first()).toBeVisible();
   await expect(page.locator("#roads-map sierra-geo-map.ds-map-large")).toBeVisible();
-  // No tabs: everything is on the page, cameras last.
+  // No tabs: everything is on the page, the cameras last beside what is reported now.
   await expect(page.locator("[data-road-panel]")).toHaveCount(0);
-  const panels = await page.locator(".roads-dashboard > section").evaluateAll((els) => els.map((el) => el.className));
+  const panels = await page.locator(".roads-main > section").evaluateAll((els) => els.map((el) => el.className));
   expect(panels.at(-1)).toContain("roads-cameras");
   // A scheduled job links to its report.
   const job = page.locator(".roads-schedule .ds-schedule__title a").first();

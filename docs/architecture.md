@@ -23,9 +23,10 @@ on demand. `src/pages/[view].astro` and `index.astro` render the shell
 | `/roads/` | `roads` | Answer, tiles, route strips, map, work schedule, signs, cameras |
 | `/weather/` | `weather` | Answer, tiles, elevation profile, alert map, hourly grid, week |
 | `/wildfires/`, `/power/` | `conditions` | Live when something is active; the season's record when not |
-| `/mesh/` | `mesh` → `mesh-network` | Map, fleet dashboard, relay and gateways |
+| `/mesh/` | `mesh` → `mesh-network` | How many radios, how active: live map, what is arriving, every radio's week |
+| `/mesh/node/` | `node` | One radio (`?node=`), gateways included: its week, neighbors or what it hears, readings |
 | `/mesh/messages/` | `messages` | Messages heard on the public channels, a channel at a time |
-| `/mesh/reach/` | `reach` | What one gateway radio hears directly (`?gateway=`), or the list of gateways |
+| `/mesh/reach/` | `reach` | Redirects to the gateway's own page (`?gateway=`), else to Mesh |
 | `/mesh/packets/` | `packets` | Packets the gateway radios heard, and one packet's path to each radio |
 | `/search/` | `search` | The one text search: best matches of every kind, or every matching report |
 | `/scanners/`, `/sources/`, `/cameras/` | their own | Directories and health |
@@ -101,20 +102,30 @@ not called late). Reports of other types fall back to a generic view.
 
 ## The Mesh section
 
-The network (`/mesh/`) is the section's home; three detail pages hang off it,
-each reached from the thing it is about and left by the trail, as a report is
-reached from a list. There is no strip of links between them.
+**Sense, notice, ask.** `/mesh/` says whether the mesh is real, how big and how
+active; every figure, row, cell, dot and packet on it opens what is behind it.
+An hour without a gateway record is "not listening", never quiet
+(`mesh-rhythm.ts`), and an hour not added up yet is not drawn.
 
-- **Messages** (`/mesh/messages/`): from the "Mesh traffic" card. The link
-  carries no count and no text, because `/mesh/` is indexed.
-- **What a gateway hears** (`/mesh/reach/?gateway=`): from each gateway's row
-  in "Relay and gateways" ("What it hears"); the radio's name still opens its
-  report.
-- **Packets heard** (`/mesh/packets/`): from the header's one onward link and
-  the "Relay and gateways" card, and from a message ("Its path").
+- **One radio** (`/mesh/node/?node=`): every link to a node, from any page,
+  through `nodeUrl` (`state.ts`). Events sends a radio here too; only an old
+  revision of one opens there (`recordUrl`).
+- **Packets heard** (`/mesh/packets/`): the week by hour, and the packets of
+  the hour opened from any chart (`from`, `to`). Packets nobody can read are
+  counted and shown with `show=all`. The week is a pace, not a count: the
+  hourly record includes private kinds the list never shows.
+- **Messages** (`/mesh/messages/`): the public channels.
+
+Message text on `/mesh/` is drawn by the script only and marked
+`data-nosnippet`: the page is indexed and nothing a stranger typed is built in.
+
+Three page types, each in one order: a section home (answer, tiles, picture,
+patterns), a collection (its shape over time, filters, rows) and a record
+(`recordLayout()` in the design system: header, facts, lead, main and aside,
+raw). Reports, packets and radios are records.
 
 The sidebar keeps Mesh marked on all of them and the trail leads back
-(`MESH_PAGES` in `config/views.ts`). None of the three has a period of its
+(`MESH_PAGES` in `config/views.ts`). None of them has a period of its
 own, none is indexed or in the sitemap or `llms.txt`, and the build reads none
 of their data: each prerenders a description only.
 

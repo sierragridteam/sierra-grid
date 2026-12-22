@@ -1,43 +1,13 @@
 /* Packets heard: a dense list of packets beside the open one, whose path is a chain of boxes.
    The list-and-detail frame is the report browser's (event-browser.css). */
-/* The two figures are tiles where there is room and one line on a phone, so the list starts on the first screen. */
-.packets-summary { display: none; margin: 0 0 var(--space-3); }
-@media (max-width: 720px) {
-  .packets-stats { display: none; }
-  .packets-summary { display: block; }
-}
 .packets-warning { margin-bottom: var(--space-4); }
-.packets-stats { margin-bottom: var(--space-5); }
+.packets-week { margin-bottom: var(--space-5); }
 .packets-filter { max-width: 16rem; }
 .packets-footnote { margin-top: var(--space-5); max-width: 90ch; }
 
-/* The list: one line a packet, the whole line the link. Columns are shared by the heading row
-   and every packet. The list is a narrow column beside the open packet, or a phone's width, so it
-   keeps to what chooses a packet: when, what, how far. How many radios heard it takes a second
-   line under the kind when radios can differ; the id shows only where there is room for it. */
-.packet-list { container-type: inline-size; }
-.packet-list__head, .packet-row { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) 5.5rem; column-gap: var(--space-3); align-items: center; padding-inline: var(--space-3); }
-.packet-list__head { padding-block: var(--space-2); border-bottom: var(--border); color: var(--ink-secondary); font-size: var(--fs-label-lg); letter-spacing: 0.06em; text-transform: uppercase; }
+/* The list is the design system's dense feed; a day heads its packets. */
 .packet-rows { margin: 0; padding: 0; list-style: none; }
 .packet-day .browser-day { margin: 0; padding-inline: var(--space-3); }
-.packet-row { min-height: 44px; padding-block: var(--space-2); border-bottom: var(--border-soft); color: var(--ink-body); font-size: var(--fs-ui); text-decoration: none; }
-.packet-row:hover { background: var(--surface-raised); text-decoration: none; }
-.packet-row:focus-visible { outline: 2px solid var(--brand-green); outline-offset: -2px; border-radius: var(--radius-sm); }
-.packet-row.is-selected, .packet-row.is-selected:hover { box-shadow: inset 3px 0 0 var(--brand-green); background: var(--brand-green-tint); }
-.packet-row__time { font-variant-numeric: tabular-nums; color: var(--ink-strong); font-weight: var(--fw-medium); }
-.packet-row__kind { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.packet-row__hops { font-variant-numeric: tabular-nums; color: var(--ink-strong); white-space: nowrap; }
-.packet-row code { font-size: var(--fs-small); color: var(--ink-secondary); }
-.packet-row .packet-col--heard { grid-column: 2 / -1; color: var(--ink-secondary); font-size: var(--fs-small); }
-.packet-list__head .packet-col--heard, .packet-col--id { display: none; }
-@container (min-width: 40rem) {
-  .packet-list__head, .packet-row { grid-template-columns: 4.75rem 11rem 5.5rem minmax(0, 1fr); }
-  .packet-list--heard :is(.packet-list__head, .packet-row) { grid-template-columns: 4.75rem 11rem 5.5rem 9rem minmax(0, 1fr); }
-  .packet-row .packet-col--heard { grid-column: auto; font-size: inherit; }
-  /* The column has its heading here; the words stay for a screen reader, which is not read the heading row. */
-  .packet-row__by { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .packet-list__head .packet-col--heard, .packet-col--id { display: inline; }
-}
 /* Wide screens: the list always has the open packet's column beside it, so choosing one moves nothing. */
 @media (min-width: 1100px) {
   .packets-browser { grid-template-columns: minmax(17rem, 0.8fr) minmax(0, 1.4fr); }
@@ -47,29 +17,21 @@
 @media (max-width: 1099px) { .packets-browser:not(.has-selection) .browser-selection { display: none; } }
 
 /* The open packet: a record header, a row of facts, then the report's own blocks (event-browser.css). */
-.packet-detail { display: grid; gap: var(--space-4); min-width: 0; }
-.packet-detail > * { margin: 0; min-width: 0; }
+.packet-detail { min-width: 0; }
 .packet-how { max-width: 60ch; }
 /* Names and text are typed by strangers: one long unbroken word wraps inside its tile, cell or step. */
 .packet-detail :is(.record-header__title, .stat__value, .stat__sub, td, th, .ds-timeline__label), .packet-id { overflow-wrap: anywhere; min-width: 0; }
 .packet-facts .stat__value { font-size: var(--fs-h2); }
 .packet-facts .stat__sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
 .packet-path .ds-timeline__label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
-.packet-gateways { font-size: var(--fs-small); }
-.packet-gateways :is(th, td) { padding-inline: var(--space-2); }
-.packet-gateways td { white-space: nowrap; }
-.packet-gateways td[data-label="Last hop"] { white-space: normal; }
 /* A name is the service's and bounded, and still never wider than its box: it wraps inside the tile, the cell and the step. */
 .packet-facts .stat { min-width: 0; }
-.packet-facts :is(.stat__value, .stat__sub), .packet-detail .record-header__title, .packet-path .ds-timeline__label, .packet-gateways :is(th[scope="row"], td[data-label="Last hop"]) { min-width: 0; overflow-wrap: anywhere; }
-.packet-gateways th[scope="row"] { max-width: 14rem; white-space: normal; }
-.packet-switch--select { max-width: 20rem; }
+.packet-facts :is(.stat__value, .stat__sub), .packet-detail .record-header__title, .packet-path .ds-timeline__label, .packet-switch--select { max-width: 20rem; }
 .packet-switch { margin-bottom: var(--space-3); }
-.packet-gateways td[data-label="Last hop"] .badge { margin-block: 2px; }
 .packet-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
 /* A phone shows the open packet alone: the list's own figures step aside. */
 @media (max-width: 1099px) {
-  #content:has(.packets-browser.has-selection) :is(.packets-stats, .packets-summary) { display: none; }
+  #content:has(.packets-browser.has-selection) .packets-week { display: none; }
   /* The trail says where this is, so the list's title is kept for a screen reader only and the packet's is the first seen. */
   #content:has(.packets-browser.has-selection) .grid-hero { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 }
@@ -90,11 +52,4 @@
   body:has(.packets-browser) #trail a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }
 
-/* A message on a public channel: what it says, under its packet's row and at the head of the open packet.
-   A stranger's words: they wrap wherever they must and never widen the list. */
-.packet-row__said { grid-column: 2 / -1; min-width: 0; color: var(--ink-body); font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The name and the text are each their own run of direction: a right-to-left name cannot reorder the text after it, or the colon between them. */
-.packet-row__sender, .packet-row__text { unicode-bidi: isolate; }
-.packet-row__sender { color: var(--ink-secondary); font-weight: var(--fw-semibold); }
-.packet-row__sender::after { content: ":"; }
 .packet-said__text { max-width: 70ch; color: var(--ink-strong); font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }
