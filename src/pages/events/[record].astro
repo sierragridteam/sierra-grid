@@ -47,9 +47,9 @@ const what: Record<string, string> = {
 ---
 
 <ExplorerLayout view={{ id: "record", label: page.heading, chart: false, parent: "events" }} head={head} ld={ld} ogType="article">
-  <Fragment slot="trail"><a href="/events/">Events</a><span aria-hidden="true"> / </span><span aria-current="page">{page.heading}</span></Fragment>
+  <Fragment slot="trail"><a href="/events/">Events</a><span class="crumbs__sep" aria-hidden="true"> / </span><span>{page.kicker}</span></Fragment>
   <article class="record-page">
-    <Fragment set:html={toHTML(pageHero({ kicker: page.kicker, title: page.heading, lines: page.lines }))} />
+    <Fragment set:html={toHTML(pageHero({ title: page.heading, lines: page.lines }))} />
     <Callout tone={page.note.tone}><p>{page.note.text}</p></Callout>
     <p class="record-page__actions">
       <MoreLink href={page.live} text={page.ended ? "Open in the live explorer" : "Open the live report"} />

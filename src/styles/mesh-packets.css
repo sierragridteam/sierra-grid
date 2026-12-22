@@ -21,12 +21,12 @@
 .packet-how { max-width: 60ch; }
 /* Names and text are typed by strangers: one long unbroken word wraps inside its tile, cell or step. */
 .packet-detail :is(.record-header__title, .stat__value, .stat__sub, td, th, .ds-timeline__label), .packet-id { overflow-wrap: anywhere; min-width: 0; }
-.packet-facts .stat__value { font-size: var(--fs-h2); }
-.packet-facts .stat__sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.packet-detail .record__facts .stat__value { font-size: var(--fs-h2); }
+.packet-detail .record__facts .stat__sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
 .packet-path .ds-timeline__label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
 /* A name is the service's and bounded, and still never wider than its box: it wraps inside the tile, the cell and the step. */
-.packet-facts .stat { min-width: 0; }
-.packet-facts :is(.stat__value, .stat__sub), .packet-detail .record-header__title, .packet-path .ds-timeline__label, .packet-switch--select { max-width: 20rem; }
+.packet-detail .record__facts .stat { min-width: 0; }
+.packet-detail .record__facts :is(.stat__value, .stat__sub), .packet-detail .record-header__title, .packet-path .ds-timeline__label, .packet-switch--select { max-width: 20rem; }
 .packet-switch { margin-bottom: var(--space-3); }
 .packet-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
 /* A phone shows the open packet alone: the list's own figures step aside. */
@@ -44,12 +44,10 @@
 /* Touch: what can be tapped in an open packet and above the list is 44 px tall (and wide, for the close
    button), on a phone and on any coarse pointer. The marks keep their size; the box around them grows. */
 @media (max-width: 720px), (pointer: coarse) {
-  .packet-detail .record-header__actions .btn, .packet-facts .stat__action { min-width: 44px; min-height: 44px; }
+  .packet-detail .record-header__actions .btn { min-width: 44px; min-height: 44px; }
   .packet-detail :is(td, th, .ds-timeline__label) a, .packet-json, .packets-browser .filter-reset { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
   .packet-details > summary, .packet-about > summary { padding-block: var(--space-3); min-height: 44px; }
   .packets-browser .select-trigger { min-height: 44px; }
-  /* The trail's links, on the page whose trail is the way back to the list. */
-  body:has(.packets-browser) #trail a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 }
 
 .packet-said__text { max-width: 70ch; color: var(--ink-strong); font-size: var(--fs-body); white-space: pre-line; overflow-wrap: anywhere; }

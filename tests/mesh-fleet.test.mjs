@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attention, errorRateRows, fleetTraffic, heatmapRows, hourBuckets, lastActive, linkStrength, linkWeight, nodeTone, strengthCounts } from "../src/lib/mesh-fleet.ts";
+import { attention, errorRateRows, fleetTraffic, heatmapRows, hourBuckets, lastActive, linkLook, linkStrength, nodeTone, readLayers } from "../src/lib/mesh-fleet.ts";
 
 const now = Date.parse("2026-11-10T00:00:00Z");
 const H = 3_600_000;
@@ -8,12 +8,28 @@ const node = (over = {}) => ({ key: "k1", name: "Node A", type: "repeater", inRe
 const sample = (t, extra = {}) => ({ reading: { reportedAt: new Date(t).toISOString(), reporterId: "alanpi", uptimeSeconds: String(Math.round((t - (now - 30 * H)) / 1000)), batteryVolts: 4.0, packetsReceived: "0", recvErrors: "0", temperatureC: 20, ...extra } });
 const archive = (samples, extra = {}) => ({ samples, cadenceSeconds: "1200", reboots: [], coverage: {}, ...extra });
 
-test("link strength bands and log-scaled weight", () => {
+test("signal bands, for a reading that is of the link", () => {
   assert.deepEqual([12, 8, 5, 3, 2.9, -1.5].map(linkStrength), ["strong", "strong", "fair", "fair", "weak", "weak"]);
-  assert.equal(linkWeight(1, 868), 1);
-  assert.ok(Math.abs(linkWeight(868, 868) - 3.5) < 1e-9);
-  assert.ok(linkWeight(45, 868) > 2 && linkWeight(45, 868) < 2.7);
-  assert.deepEqual(strengthCounts([{ bestSnr: 13 }, { bestSnr: 4 }, { bestSnr: 0 }, { bestSnr: 9 }]), { strong: 2, fair: 1, weak: 1 });
+});
+
+test("a link is drawn by what it carried and when, never by bestSnr", () => {
+  const look = (observations, age, extra) => linkLook({ observations, lastSeen: now - age, ...extra }, 1000, now);
+  assert.deepEqual(look(1000, H), { tone: "pine", weight: 2.75, opacity: 0.85 });
+  assert.ok(look(1000, H).weight > look(250, H).weight && look(250, H).weight > look(2, H).weight);
+  assert.ok(look(2, H).weight < 1 && look(2, H).opacity < 0.4);
+  assert.equal(look(250, 25 * H).tone, "muted");
+  assert.ok(look(250, 25 * H).opacity < look(250, H).opacity);
+  assert.deepEqual(look(250, H, { bestSnr: -5 }), look(250, H, { bestSnr: 13 }));
+  assert.deepEqual(linkLook({ observations: 0, lastSeen: now }, 0, now).weight, 0.75);
+});
+
+test("the layers give nodes here, nodes beyond and links, without the link layer too", () => {
+  const point = (publicKey, over = {}) => ({ geometry: { type: "Point", coordinates: [-120, 38] }, properties: { headline: publicKey, mesh: { publicKey, name: publicKey, lastHeardAt: "2026-11-09T23:00:00Z", ...over } } });
+  const link = { geometry: { type: "LineString", coordinates: [[-120, 38], [-121, 38]] }, properties: { meshLink: { a: "a", b: "b", observations: 4, bestSnr: 9, lastSeen: "2026-11-09T22:00:00Z" } } };
+  const got = readLayers({ features: [point("a")] }, { features: [point("a"), point("b", { inRegion: false, lastHeardAt: "nonsense" }), link] });
+  assert.deepEqual(got.nodes.map((n) => [n.key, n.inRegion, n.lastHeardAt]), [["a", true, now - H], ["b", false, undefined]]);
+  assert.deepEqual([got.links.length, got.links[0].lastSeen], [1, now - 2 * H]);
+  assert.deepEqual(readLayers({ features: [point("a")] }, null).links, []);
 });
 
 test("activity ignores future stamps from drifting node clocks", () => {

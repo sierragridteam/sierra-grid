@@ -10,7 +10,7 @@
  * gateway's reading of a packet's last hop, not of this link. A neighbour that
  * shares no position cannot be drawn; it is counted, never placed.
  */
-import { ageText, linkWeight } from "./mesh-fleet.ts";
+import { ageText, linkLook } from "./mesh-fleet.ts";
 
 export type NodeLinks = {
   window: string;
@@ -73,21 +73,20 @@ function viewCorners(at: [number, number]) {
 
 /**
  * Lines to the neighbours that share a position, and their points. The lines
- * are muted so the node and the land stay the subject; width is the link's
- * share of the busiest link's traffic. The map fits a fixed distance around
+ * are drawn as on the Mesh map (`linkLook`). The map fits a fixed distance around
  * the node (`focus` on two unseen corner points): a hilltop repeater links to
  * nodes a hundred kilometres off, and fitting those would shrink the node's
  * own surroundings to a dot. Far links leave the view in their direction and
  * their nodes are there on dragging or zooming out. The node's own pin is the
  * caller's and comes first.
  */
-export function neighbourFeatures(at: [number, number], list: Neighbour[]) {
+export function neighbourFeatures(at: [number, number], list: Neighbour[], now: number) {
   const placed = list.filter((n) => n.coordinates);
   if (!placed.length) return [];
   const busiest = Math.max(1, ...placed.map((n) => n.observations));
   const lines = placed.map((n) => ({
     type: "Feature" as const, geometry: { type: "LineString" as const, coordinates: [at, n.coordinates!] },
-    properties: { kind: "link", key: n.key, label: `Link to ${n.name}`, tone: "muted", weight: Math.max(1, 0.6 * linkWeight(n.observations, busiest)), opacity: 0.3, z: 2 },
+    properties: { kind: "link", key: n.key, label: `Link to ${n.name}`, ...linkLook(n, busiest, now), z: 2 },
   }));
   const points = placed.map((n) => ({
     type: "Feature" as const, geometry: { type: "Point" as const, coordinates: n.coordinates! },

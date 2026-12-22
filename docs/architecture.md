@@ -24,7 +24,7 @@ on demand. `src/pages/[view].astro` and `index.astro` render the shell
 | `/weather/` | `weather` | Answer, tiles, elevation profile, alert map, hourly grid, week |
 | `/wildfires/`, `/power/` | `conditions` | Live when something is active; the season's record when not |
 | `/mesh/` | `mesh` → `mesh-network` | How many radios, how active: live map, what is arriving, every radio's week |
-| `/mesh/node/` | `node` | One radio (`?node=`), gateways included: its week, neighbors or what it hears, readings |
+| `/mesh/node/` | `nodes`, `node` | The table of nodes, here and beyond; with `?node=` one of them, gateways included: its week, neighbors or what it hears, readings |
 | `/mesh/messages/` | `messages` | Messages heard on the public channels, a channel at a time |
 | `/mesh/reach/` | `reach` | Redirects to the gateway's own page (`?gateway=`), else to Mesh |
 | `/mesh/packets/` | `packets` | Packets the gateway radios heard, and one packet's path to each radio |
@@ -111,10 +111,17 @@ An hour without a gateway record is "not listening", never quiet
   through `nodeUrl` (`state.ts`). Events sends a radio here too; only an old
   revision of one opens there (`recordUrl`).
 - **Packets heard** (`/mesh/packets/`): the week by hour, and the packets of
-  the hour opened from any chart (`from`, `to`). Packets nobody can read are
-  counted and shown with `show=all`. The week is a pace, not a count: the
+  the hour opened from any chart (`from`, `to`). Private messages (a
+  channel the Grid does not publish, `isPrivate`) are counted and shown with
+  `show=all`; everything else is listed. The week is a pace, not a count: the
   hourly record includes private kinds the list never shows.
 - **Messages** (`/mesh/messages/`): the public channels.
+- **A link on a map** (`linkLook`, every mesh map): width and opacity are how
+  many packets it carried, green in the last day, grey before. Never its
+  `bestSnr`, which is a gateway's reading of a packet's last hop and not of the
+  link. Choosing a node brings its own links up and lets the rest fall back.
+- **The trail** stands in the kicker's place (`.crumbs--kicker`) and names only
+  the pages above; the title is the page.
 
 Message text on `/mesh/` is drawn by the script only and marked
 `data-nosnippet`: the page is indexed and nothing a stranger typed is built in.
@@ -182,25 +189,13 @@ no copy, not listening).
 
 ### What a gateway hears
 
-`views/reach.ts`, every word and every map feature from `mesh-reach.ts`. One
-gateway a page, named by its key in `?gateway=` (`state.gateway`): its map,
-the repeaters it heard directly, and the prefixes that name no node (the first
-four, the rest folded). Without a gateway the page is the list of gateways
-(`gatewayChoices`); with up to five (`SWITCH_MAX`), a segmented control
-switches between them, as the channel filter does on Messages, and with more a
-link leads to the list. Three reads: `/mesh/heard-from`, the delivery record,
-and the mesh events list without shapes, read as the Mesh page reads it. That
-list is both the gateways the monitors read (`mesh-monitors.ts` `radios`), so
-this page names every gateway the Mesh page lists, and where the nodes are.
-A key in `?gateway=` that no list names is not called a gateway: once all
-three are read, a node goes to its report and anything else to the list. One sentence of caveat sits under the title
-(`GATEWAY_LEAD`); the rest is the folded "About this data" block (`ABOUT_DATA`).
-
-Which gateways hear a node's announcements is about a node, so it is in the
-node's own report: `event-detail.ts` reads `/mesh/reach-of` once when a mesh
-node's report opens and shows "Heard by gateways" (`reachOfView`), each
-gateway leading to its page here. An old `/mesh/reach/?node=` link is sent to
-that report. `/mesh/advert-reach` is not read by any page.
+The gateway's own page (`views/node.ts`), every word and map feature from
+`mesh-reach.ts`: its map, the repeaters it heard directly, and the prefixes that
+name no node. Reads: `/mesh/heard-from`, the delivery record, and the mesh map
+layer for where the nodes are. A node that is no gateway shows which gateways
+hear it instead (`/mesh/reach-of`, `reachOfView`). A busy service is asked up to
+four times, then the reader is offered "Try again". `/mesh/advert-reach` is not
+read by any page.
 
 - **A row is a prefix, not a node.** A name is the service's inference, said
   in "About this data"; an unnamed row carries "1 of N", "1 known" or "Unknown". A line is drawn only for a row the

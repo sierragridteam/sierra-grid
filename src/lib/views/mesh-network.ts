@@ -5,6 +5,7 @@
  * a dot and a packet each open what is behind them. The words and the patterns
  * are decided in `mesh-rhythm.ts` and `mesh-fleet.ts`.
  */
+import { viewFor } from "../../config/views";
 import { nodeUrl, packetsUrl, stateUrl, changeView } from "../state";
 import type { Context } from "../context";
 import { pageHero } from "../hero";
@@ -18,8 +19,8 @@ import type { V1MeshTelemetryArchive } from "@sierragridteam/sdk";
 import { loadFleetArchives } from "../fleet";
 import { telemetrySeries, type TelemetryMetric } from "../mesh-telemetry";
 import {
-  ageText, attention, errorRateRows, heatmapRows, hourBuckets, lastActive, linkStrength, linkWeight,
-  nodeTone, strengthTone, type MeshLink, type MeshNode,
+  ageText, attention, errorRateRows, heatmapRows, hourBuckets, lastActive, linkedToday, linkLook,
+  nodeTone, readLayers, type MeshLink, type MeshNode,
 } from "../mesh-fleet";
 import { regionTimeZone } from "../time";
 import { nodeKey } from "../mesh-reach";
@@ -32,7 +33,6 @@ const HOUR = 3_600_000, DAYS = 7, REFRESH_MS = 60_000, ARRIVING_MS = 30_000, ARR
 /** A phone has no room for a column an hour: six hours to a cell there. */
 const NARROW_HOURS = 6;
 const ms = (v?: string | null) => (v ? Date.parse(v) : NaN);
-const fin = (v: number) => (Number.isFinite(v) ? v : undefined);
 type Pattern = "activity" | "battery" | "signal" | "errors";
 const patterns: { id: Pattern; label: string; unit: string; decimals: number; color: "glacier" | "lake" | "pine" | "manzanita"; legend: [string, string] }[] = [
   { id: "activity", label: "Activity", unit: "/min", decimals: 0, color: "glacier", legend: ["quiet", "busy"] },
@@ -50,33 +50,9 @@ type State = {
   pattern: Pattern; narrow: boolean; now: number;
 };
 
-/** The two map layers as plain nodes and links. */
-function readLayers(nodeLayer: any, linkLayer: any): { nodes: MeshNode[]; links: MeshLink[] } {
-  const nodes: MeshNode[] = nodeLayer.features.filter((f: any) => f.properties.mesh).map((f: any) => {
-    const m = f.properties.mesh, admin = m.admin?.lastSuccessAt ? m.admin : undefined;
-    return {
-      key: m.publicKey, name: m.name || f.properties.headline, type: m.nodeType || "", inRegion: m.inRegion !== false,
-      coordinates: f.geometry?.type === "Point" ? f.geometry.coordinates : undefined,
-      lastHeardAt: fin(ms(m.lastHeardAt)), lastRelayedAt: fin(ms(m.lastRelayedAt)), reachability: m.reachability,
-      admin: admin ? { lastSuccessAt: fin(ms(admin.lastSuccessAt)), batteryVolts: admin.batteryVolts, reporterId: admin.reporterId } : undefined,
-    };
-  });
-  // The link layer carries the remote nodes it reaches (inRegion: false) as well as links.
-  for (const f of linkLayer?.features ?? []) {
-    const m = f.properties.mesh;
-    if (m && !nodes.some((n) => n.key === m.publicKey))
-      nodes.push({ key: m.publicKey, name: m.name || f.properties.headline, type: m.nodeType || "", inRegion: m.inRegion !== false, coordinates: f.geometry?.type === "Point" ? f.geometry.coordinates : undefined, lastHeardAt: fin(ms(m.lastHeardAt)), lastRelayedAt: fin(ms(m.lastRelayedAt)) });
-  }
-  const links: MeshLink[] = (linkLayer?.features ?? []).filter((f: any) => f.properties.meshLink && f.geometry?.type === "LineString").map((f: any) => {
-    const l = f.properties.meshLink;
-    return { a: l.a, b: l.b, observations: l.observations, bestSnr: l.bestSnr, lastSeen: ms(l.lastSeen), coordinates: f.geometry.coordinates };
-  });
-  return { nodes, links };
-}
-
 export async function mountNetwork(ctx: Context) {
   const { client, state, $, signal } = ctx;
-  const href = (key: string) => nodeUrl(state, key);
+  const href = (key: string) => nodeUrl(state, key), nodes = viewFor("node").path;
   const phone = matchMedia("(max-width: 700px)");
   const store = createStore<State>({ nodes: [], links: [], generatedAt: 0, error: "", archives: new Map(), archivesLoading: true, delivery: null, deliveryFailed: false, arriving: [], arrivingState: "loading", pattern: "activity", narrow: phone.matches, now: Date.now() });
   phone.addEventListener("change", () => store.set({ narrow: phone.matches }), { signal });
@@ -122,8 +98,8 @@ export async function mountNetwork(ctx: Context) {
         lead: html`<span class="mesh-live">${Number.isFinite(lastRelay) ? html`<span class="live-dot" aria-hidden="true"></span><span>Last packet relayed ${ageText(s.now - lastRelay)} ago</span>` : s.error ? "Activity is not known." : "Reading the mesh…"}</span>` })}
       ${s.error ? html`<p class="callout">${s.error}</p>` : nothing}
       <div class="stats stats--compact mesh-kpis">
-        ${stat({ label: "Radios here", value: String(regional.length || "—"), sub: "on the corridor", href: "#mesh-week", actionLabel: "Every radio's week" })}
-        ${stat({ label: "Reaches", value: String(beyond.size || "—"), sub: `nodes beyond, over ${touching.length} links` })}
+        ${stat({ label: "Nodes here", value: String(regional.length || "—"), sub: "on the corridor", href: nodes, actionLabel: "Every node here" })}
+        ${stat({ label: "Reaches", value: String(beyond.size || "—"), sub: `nodes beyond, over ${touching.length} links`, href: `${nodes}#beyond`, actionLabel: "The nodes beyond" })}
         ${stat({ label: "Pace", value: pace?.latest !== undefined ? `${pace.latest.toFixed(0)}/min` : rep.state === "loading" ? "…" : "—", sub: pace?.text ? `packets, ${pace.text}` : rep.state === "loading" ? "" : "no gateway record", href: packetsUrl(state), actionLabel: "Packets heard" })}
         ${stat({ label: "Gateways listening", value: rep.state === "current" ? `${rep.radios.length} of ${gateways.length}` : rep.state === "loading" ? "…" : "Not known", sub: rep.radios.map((r) => short(r.name)).join(", ") || " ", ...(rep.radios.length === 1 ? { href: href(nodeKey(rep.radios[0].id)), actionLabel: `What ${rep.radios[0].name} hears` } : { href: "#mesh-week", actionLabel: "Every gateway's week" }) })}
       </div>
@@ -131,11 +107,11 @@ export async function mountNetwork(ctx: Context) {
         <section class="mesh-map-section" aria-label="Mesh map">
           <ul class="mesh-legend" aria-label="Map key">
             <li><span class="mesh-key mesh-key--pulse"></span>Active in the last hour</li>
+            <li><span class="mesh-dot" style="--key: var(--chart-ochre)"></span>Worth watching</li>
             <li><span class="mesh-dot" style="--key: var(--signal-orange)"></span>Silent or low battery</li>
-            <li><span class="mesh-key mesh-key--line" style="--key: var(--chart-pine)"></span>Strong</li>
-            <li><span class="mesh-key mesh-key--line" style="--key: var(--chart-ochre)"></span>Fair</li>
-            <li><span class="mesh-key mesh-key--line" style="--key: var(--chart-manzanita)"></span>Weak</li>
-            <li><span class="mesh-key mesh-key--weight"></span>More traffic</li>
+            <li><span class="mesh-key mesh-key--line" style="--key: var(--chart-pine)"></span>Link used in the last day</li>
+            <li><span class="mesh-key mesh-key--line" style="--key: var(--ink-muted)"></span>Older</li>
+            <li><span class="mesh-key mesh-key--weight"></span>More packets</li>
           </ul>
           <div id="mesh-network-map"></div>
         </section>
@@ -148,20 +124,22 @@ export async function mountNetwork(ctx: Context) {
   }, { signal });
 
   /** The map keeps its instance; new data updates its sources (no rebuild, no refit). */
-  function features(s: State) {
+  function features(s: State, chosen?: string) {
     const keys = new Set(s.nodes.filter((n) => n.inRegion).map((n) => n.key));
     const issueOf = new Map(attention(s.nodes, s.archives, s.now).map((a) => [a.node.key, a]));
-    const busiest = Math.max(1, ...s.links.map((l) => l.observations));
+    const busiest = Math.max(1, ...s.links.filter((l) => keys.has(l.a) && keys.has(l.b)).map((l) => l.observations));
+    // A chosen node brings its own links up and lets the rest fall back; a chosen link, itself and its two ends.
+    const lit = (l: MeshLink) => !chosen || chosen === `link:${l.a}:${l.b}` || chosen === `node:${l.a}` || chosen === `node:${l.b}`;
+    const ends = new Set(chosen ? [chosen.replace(/^node:/, ""), ...s.links.filter(lit).flatMap((l) => [l.a, l.b])] : []);
     const named = new Map(s.nodes.map((n) => [n.key, n.name]));
     const linkFeatures = s.links.flatMap((l) => {
       const inside = keys.has(l.a) && keys.has(l.b), touches = keys.has(l.a) || keys.has(l.b);
       if (!touches) return [];
-      const strength = linkStrength(l.bestSnr);
+      const look = linkLook(l, busiest, s.now), on = lit(l);
       return [{ type: "Feature" as const, geometry: { type: "LineString" as const, coordinates: l.coordinates }, properties: {
         id: `link:${l.a}:${l.b}`, kind: "link", a: l.a, b: l.b, label: `${named.get(l.a) ?? "Node"} ↔ ${named.get(l.b) ?? "node"}`,
-        // Beyond-region links are context: thin, grey and faint, under everything regional.
-        tone: inside ? strengthTone[strength] : "muted", weight: inside ? linkWeight(l.observations, busiest) : 0.6, opacity: inside ? 0.8 : 0.16, z: inside ? 3 : 1,
-        flow: inside && s.now - l.lastSeen <= HOUR,
+        // Beyond-region links are context until one of their nodes is chosen: thin, grey and faint, under everything regional.
+        ...(inside || (chosen && on) ? look : { tone: "muted", weight: 0.6, opacity: 0.14 }), ...(on ? {} : { opacity: inside ? 0.12 : 0.05 }), z: on && chosen ? 4 : inside ? 3 : 1,
       } }];
     });
     const remoteShown = new Set(linkFeatures.flatMap((f) => [f.properties.a, f.properties.b]).filter((k) => !keys.has(k)));
@@ -171,7 +149,7 @@ export async function mountNetwork(ctx: Context) {
         id: `node:${n.key}`, kind: "node", key: n.key,
         ...(inside ? { label: n.name.replace(/^SIERRA /, ""), focus: true } : {}),
         tone: inside ? nodeTone(n, issueOf.get(n.key), s.now) : "muted",
-        radius: inside ? 7 : 3, opacity: inside ? 1 : 0.55, z: inside ? 5 : 2,
+        radius: inside ? 7 : 3, opacity: chosen && !ends.has(n.key) ? 0.3 : inside ? 1 : 0.55, z: inside ? 5 : 2,
         pulse: inside && active !== undefined && s.now - active <= HOUR,
       } };
     });
@@ -179,17 +157,17 @@ export async function mountNetwork(ctx: Context) {
   }
   // The selection is kept by feature id, since indices shift when data or the scope changes.
   let lastMapKey = "", selectedId: string | undefined;
-  store.subscribe((s) => {
+  const draw = (s: State) => {
     const host = document.getElementById("mesh-network-map");
     if (!host || !s.nodes.length) return;
-    const fc = features(s);
+    const fc = features(s, selectedId);
     const key = JSON.stringify(fc.features.map((f) => f.properties));
     if (!map) {
       map = createGeoMap({ label: "Mesh nodes in the region, their links, and links beyond the region", data: fc, basemap: true, large: true, fitFocus: true, labels: true, featureList: false,
         card: (f) => mapCard(store.get(), f.properties ?? {}, href) });
       host.replaceChildren(map);
-      map.addEventListener("feature-select", (event) => { selectedId = (event as CustomEvent).detail.feature.properties?.id; }, { signal });
-      map.addEventListener("feature-clear", () => { selectedId = undefined; }, { signal });
+      map.addEventListener("feature-select", (event) => { selectedId = (event as CustomEvent).detail.feature.properties?.id; draw(store.get()); }, { signal });
+      map.addEventListener("feature-clear", () => { selectedId = undefined; draw(store.get()); }, { signal });
     } else if (key !== lastMapKey) {
       map.data = fc;
       const index = selectedId ? fc.features.findIndex((f) => f.properties.id === selectedId) : -1;
@@ -197,7 +175,8 @@ export async function mountNetwork(ctx: Context) {
       if (index < 0) selectedId = undefined;
     } else if (selectedId) map.update({}); // refresh the open card's ages
     lastMapKey = key;
-  }, { signal });
+  };
+  store.subscribe(draw, { signal });
 
   await loadLayers();
   // Left during the first load: start nothing that would outlive the page.
@@ -243,7 +222,7 @@ function weekPanel(s: State, regional: MeshNode[], buckets: number[], through: n
   const size = s.narrow ? NARROW_HOURS : 1;
   const starts = buckets.filter((_, i) => i % size === 0);
   const day = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, weekday: "short" }), hour = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, hour: "numeric", hourCycle: "h23" });
-  return card({ variant: "panel", title: "The last seven days", kicker: "Every radio, hour by hour", as: "section", class: "mesh-week", id: "mesh-week",
+  return card({ variant: "panel", title: "The last seven days", kicker: "Every node, hour by hour", as: "section", class: "mesh-week", id: "mesh-week",
     actions: segmented({ name: "mesh-pattern", label: "Show", options: patterns.map((p) => ({ value: p.id, label: p.label })), value: pattern.id, onChange: (v) => onPattern(v as Pattern) }) },
     html`${rows.length ? groups.map((g, i) => heatmap({
         label: `${pattern.label} by radio${g.name ? `: ${g.name}` : ""}`, summary: `${g.rows.length} radios over ${DAYS} days. A cell opens the packets heard then.`,
@@ -262,13 +241,12 @@ function mapCard(s: State, p: Record<string, any>, href: (key: string) => string
   if (p.kind === "link") {
     const l = s.links.find((x) => x.a === p.a && x.b === p.b);
     if (!l) return nothing;
-    const strength = linkStrength(l.bestSnr), inside = !!(named(l.a)?.inRegion && named(l.b)?.inRegion);
+    const today = linkedToday(l.lastSeen, s.now), inside = !!(named(l.a)?.inRegion && named(l.b)?.inRegion);
     return html`<div class="mesh-card">
       <p class="mesh-card__title"><a href=${href(l.a)}>${short(l.a)}</a> ↔ <a href=${href(l.b)}>${short(l.b)}</a></p>
-      <p class="mesh-card__status"><span class="mesh-dot" style=${`--key: ${inside ? `var(--chart-${strengthTone[strength]})` : "var(--ink-muted)"}`}></span>${strength[0].toUpperCase() + strength.slice(1)} link${inside ? "" : " · leaves the region"}</p>
+      <p class="mesh-card__status"><span class="mesh-dot" style=${`--key: var(--${today ? "chart-pine" : "ink-muted"})`}></span>${today ? "Used in the last day" : "Not used in the last day"}${inside ? "" : " · leaves the region"}</p>
       <dl class="mesh-card__facts">
-        <div><dt>Best SNR</dt><dd>${l.bestSnr.toFixed(1)} dB</dd></div>
-        <div><dt>Relays · 72 h</dt><dd>${l.observations.toLocaleString()}</dd></div>
+        <div><dt>Packets · 72 h</dt><dd>${l.observations.toLocaleString()}</dd></div>
         <div><dt>Last seen</dt><dd>${ageText(s.now - l.lastSeen)} ago</dd></div>
       </dl>
     </div>`;
@@ -285,7 +263,7 @@ function mapCard(s: State, p: Record<string, any>, href: (key: string) => string
         <div><dt>Last active</dt><dd>${activeText}</dd></div>
         <div><dt>Links here</dt><dd>${linksOf(n.key).length}</dd></div>
       </dl>
-      <p class="mesh-card__more"><a href=${href(n.key)}>Open this radio →</a></p>
+      <p class="mesh-card__more"><a href=${href(n.key)}>Open this node →</a></p>
     </div>`;
   const issue = attention(s.nodes, s.archives, s.now).find((a) => a.node.key === n.key);
   const tone = nodeTone(n, issue, s.now);
@@ -304,6 +282,6 @@ function mapCard(s: State, p: Record<string, any>, href: (key: string) => string
       <div><dt>Monitor</dt><dd>${n.admin ? (n.reachability === "UNREACHABLE" ? "Can't reach it" : "Reachable") : "None"}</dd></div>
     </dl>
     ${issue ? html`<ul class="mesh-issues__why mesh-card__issues">${issue.issues.map((i) => html`<li class=${i.severity}>${i.text}</li>`)}</ul>` : nothing}
-    <p class="mesh-card__more"><a href=${href(n.key)}>Open this radio →</a></p>
+    <p class="mesh-card__more"><a href=${href(n.key)}>Open this node →</a></p>
   </div>`;
 }

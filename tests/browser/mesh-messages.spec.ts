@@ -149,16 +149,16 @@ test("a phone: the conversation leads, nothing scrolls sideways, and what can be
 
 test("Packets heard shows a message's text on its packet, as text, and stays the drill-down", async ({ page }) => {
   const said = { channel: "Public", text: HOSTILE_TEXT, senderName: "Tester 3", sentAt: new Date().toISOString(), corroboratedBy: 1 };
-  const packet = (hash: string, message: typeof said | null) => ({ hash, firstHeardAt: new Date(Date.now() - 60_000).toISOString(), kind: message ? "CHANNEL_TEXT" : "ADVERT", route: "FLOOD", receivers: 1, maxHops: 3, firstHops: 3, copiesCapped: false, check: null, sender: null, message });
+  const packet = (hash: string, message: typeof said | null) => ({ hash, firstHeardAt: new Date(Date.now() - 60_000).toISOString(), kind: "CHANNEL_TEXT", route: "FLOOD", receivers: 1, maxHops: 3, firstHops: 3, copiesCapped: false, check: null, sender: null, message });
   const withText = packet("00000000000000c1", said), plain = packet("00000000000000c2", null);
   await mockMesh(page);
   await page.route((url) => url.pathname === "/api/v1/mesh/packets", (route) => json(route, { from: new Date(Date.now() - 7 * 86_400_000).toISOString(), to: new Date().toISOString(), keptSince: null, packets: [withText, plain], nextBefore: "", truncated: false, scanLimited: false, scope: { kind: "ALL", radiusKm: null } }));
   await page.route((url) => url.pathname === `/api/v1/mesh/packets/${withText.hash}`, (route) => json(route, { packet: withText, copies: [{ radio: ridge, heardAt: withText.firstHeardAt, hops: 0, path: [], snr: 9, rssi: -80, late: false, timesHeard: 1 }], notHeard: [], unknown: [harbor], links: [] }));
   await page.goto("/mesh/packets/"); await ready(page);
   const rows = page.locator("#packet-rows .packet-item");
-  // The packet nobody can read is counted, not listed.
+  // The private message is counted, not listed.
   await expect(rows).toHaveCount(1);
-  await expect(page.locator("#packet-count")).toHaveText("1 readable of 2");
+  await expect(page.locator("#packet-count")).toHaveText("1 of 2");
   await expect(rows.first().locator(".packet-said")).toContainText(HOSTILE_TEXT);
   await rows.first().click();
   const detail = page.locator("#packet-detail");

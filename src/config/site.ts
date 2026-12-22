@@ -122,13 +122,13 @@ export const pageMeta: Record<ViewId, PageMeta> = {
     index: false,
   },
   node: {
-    title: "One radio on the SIERRA mesh: its week, its neighbors and what it hears",
-    description: "A MeshCore repeater or S.I.E.R.R.A gateway radio: when it was busy, quiet or not being listened to over the last week, the radios it exchanges packets with, and its battery and signal readings.",
+    title: "Nodes on the SIERRA mesh: each radio's week, neighbors and readings",
+    description: "The MeshCore nodes on the corridor and the ones beyond they exchange packets with. For each: when it was busy, quiet or not being listened to over the last week, the radios it exchanges packets with, and its battery and signal readings.",
     data: [
       { label: "Mesh nodes and when each was last heard", path: "/api/v1/events?layer=MESH" },
       { label: "What each gateway radio heard per hour", path: "/api/v1/mesh/delivery" },
     ],
-    // One address for every radio, told apart by a query: nothing of its own without one.
+    // One address for every node, told apart by a query; without one, a live table.
     index: false,
   },
   packets: {

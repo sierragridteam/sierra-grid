@@ -456,7 +456,7 @@ function messageSections(): StaticSection[] {
 function nodeSections(): StaticSection[] {
   return [{
     id: "node-about", title: "What this page shows",
-    lead: "One radio on the mesh: when it was busy, quiet or not being listened to over the last seven days, the radios it exchanges packets with, and the readings a monitor took from it. A gateway radio also shows which repeaters it receives directly. An hour without a record is an hour nobody was listening, not an hour of silence.",
+    lead: "The nodes on the corridor and the ones beyond that they exchange packets with, a row a node. Each opens its own page: when it was busy, quiet or not being listened to over the last seven days, the radios it exchanges packets with, and the readings a monitor took from it. A gateway radio also shows which repeaters it receives directly. An hour without a record is an hour nobody was listening, not an hour of silence.",
     entries: [],
   }];
 }

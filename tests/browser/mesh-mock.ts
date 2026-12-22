@@ -102,7 +102,7 @@ export const nodeEvent = (node: typeof ridge) => {
   const at = POSITIONS[node.id];
   return {
     id: node.id, layer: "MESH", category: "mesh node", severity: "INFO", status: "ACTIVE", headline: node.name, summary: "", subhead: "", description: "", areaLabel: "", canonicalUrl: "",
-    geometry: at ? { geojson: "", bbox: { minLat: at[0], minLng: at[1], maxLat: at[0], maxLng: at[1] }, centroid: { lat: at[0], lng: at[1] } } : null, placeIds: [],
+    geometry: at ? { geojson: "", object: { type: "Point", coordinates: [at[1], at[0]] }, bbox: { minLat: at[0], minLng: at[1], maxLat: at[0], maxLng: at[1] }, centroid: { lat: at[0], lng: at[1] } } : null, placeIds: [],
     provenance: { sourceId: "meshcore", sourceName: "MeshCore", attribution: "", sourceUrl: "", fetchedAt: ago(2) }, effective: null, expires: null, observedAt: ago(2), ingestedAt: ago(2), revision: 1, readings: 0, enhancement: null,
     mesh: { publicKey: keyOf(node), nodeType: GATEWAYS.includes(node.id) ? "companion" : "repeater", name: node.name, telemetry: { snr: 0, rssi: 0, hopCount: 0, gateways: [], lastAdvertAt: ago(90), admin: GATEWAYS.includes(node.id) ? admin() : null, lastHeardAt: ago(90), lastRelayedAt: ago(5), readVia: [] }, reachability: "UNKNOWN" }, nature: "STATE",
   };

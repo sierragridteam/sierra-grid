@@ -18,9 +18,13 @@ test("a packet opens from the list with its path, its own address, and no name f
   await page.route(ONE, answer((body) => (given.detail = body)));
   await page.goto("/mesh/packets/"); await ready(page);
   await expect(page.locator("h1")).toHaveText("Packets heard");
+  // Wide: the newest is open beside the list, which takes no focus. Closed, the pane says what it is for.
+  await expect(page.locator("#packet-detail .record__facts")).toBeVisible({ timeout: 30000 });
+  await expect(page.locator("#packet-detail .record-header__title")).not.toBeFocused();
+  await page.getByRole("link", { name: "Close this packet" }).click();
   // The title is said once: no line above it repeats the section.
   await expect(page.locator(".grid-hero .kicker")).toHaveCount(0);
-  await expect(page.locator("#trail")).toHaveText("Mesh network / Packets heard");
+  await expect(page.locator("#trail a")).toHaveText(["Mesh network"]);
   // What is longer than a label is one folded block: text only for a public channel's message, no direct messages.
   await expect(page.locator(".packet-about > summary")).toHaveText("About this data");
   await expect(page.locator(".packet-about p").first()).toBeHidden();
@@ -28,11 +32,10 @@ test("a packet opens from the list with its path, its own address, and no name f
   await expect(page.locator(".packet-about")).toContainText("messages addressed to one node are never listed");
   await page.locator(".packet-about > summary").click();
   await expect(page.locator(".grid-sidebar a[aria-current='page']")).toHaveText("Mesh");
-  const rows = page.locator("#packet-rows .packet-row");
+  const rows = page.locator("#packet-rows .packet-item a");
   test.skip(!(await rows.count()), "No packet in the live record");
-  // Wide: the list has the how-to beside it until a packet is chosen.
   await expect(page.locator("#packet-detail")).toHaveText("Choose a packet to see its path to the gateways.");
-  await expect(rows.first()).toHaveAccessibleName(/^\d\d:\d\d:\d\d PT, .+ ?, (up to \d+ hops|Direct|Not repeated) ?, heard by \d+ (of \d+ )?radios?/i);
+  await expect(rows.first()).toHaveAccessibleName(/\S/);
   await rows.first().click();
   await expect(page.locator("#packet-detail .record-header__title")).not.toHaveText("Reading this packet…", { timeout: 30000 });
   const url = new URL(page.url());
@@ -40,9 +43,8 @@ test("a packet opens from the list with its path, its own address, and no name f
   expect(url.searchParams.get("at")).toBe(given.detail.packet.firstHeardAt);
   await expect(rows.first()).toHaveAttribute("aria-current", "true");
   await expect(page.locator("#packet-detail .record-header__title")).toBeFocused();
-  // The trail names the open packet, after the list it came from.
-  await expect(page.locator("#trail a")).toHaveText(["Mesh network", "Packets heard"]);
-  await expect(page.locator("#trail [aria-current='page']")).toHaveText(/\S/);
+  // Beside its list the packet needs no step in the trail: its pane has its title and its close.
+  await expect(page.locator("#trail a")).toHaveText(["Mesh network"]);
   await expect(page.locator(".packet-about")).toHaveCount(1);
   // The row and the headline do not contradict: the row's "up to N" is never fewer than the first copy's hops.
   const most = given.detail.packet.maxHops, firstHops = given.detail.copies[0].hops;
@@ -66,9 +68,8 @@ test("a packet opens from the list with its path, its own address, and no name f
   await page.getByRole("link", { name: "Close this packet" }).click();
   await expect.poll(() => new URL(page.url()).searchParams.has("packet")).toBe(false);
   await expect(page.locator("#packet-detail")).toContainText("Choose a packet");
-  await expect(page.locator("#trail")).toHaveText("Mesh network / Packets heard");
   // Closing returns focus to the packet's row.
-  await expect(page.locator(`#packet-rows .packet-row[data-packet="${url.searchParams.get("packet")}"]`).first()).toBeFocused();
+  await expect(page.locator(`#packet-rows .packet-item[data-packet="${url.searchParams.get("packet")}"] a`).first()).toBeFocused();
 });
 
 test("the whole kept record is asked for, and a packet in the address does not keep the page busy", async ({ page }) => {
@@ -83,10 +84,11 @@ test("the whole kept record is asked for, and a packet in the address does not k
   const from = Date.parse(asked[0].searchParams.get("from") ?? "");
   expect((Date.now() - from) / 86_400_000, "from reaches past the days the record keeps").toBeGreaterThan(7);
   release();
-  // Packets heard has no period: a hand-made history link shows no period control.
+  // A period is its own, in the title: a hand-made history link shows no period control and loses the rest.
   await page.goto("/mesh/packets/?mode=history&time=fixed&from=2026-11-01T00:00:00.000Z&to=2026-11-02T00:00:00.000Z"); await ready(page);
   await expect(page.locator("#view-period")).toBeHidden();
-  expect(new URL(page.url()).search).toBe("");
+  expect([...new URL(page.url()).searchParams.keys()].filter((k) => !["packet", "at"].includes(k))).toEqual(["from", "to"]);
+  await expect(page.locator("h1")).toHaveText(/^\w+day \d\d:00 to \d\d:00$/);
 });
 
 test("a filter that finds nothing says so far, stops after its bound, and goes on only when asked", async ({ page }) => {
@@ -127,13 +129,14 @@ test("a long unbroken name wraps on a small phone, and what can be tapped is 44 
     return { ...body, copies: [first], notHeard: [{ ...alpine, name: long + "_did_not_hear" }], unknown: [{ ...dorrington, name: long + "_unknown" }] };
   }));
   await page.goto("/mesh/packets/"); await ready(page);
-  const rows = page.locator("#packet-rows .packet-row");
+  const rows = page.locator("#packet-rows .packet-item a");
   test.skip(!(await rows.count()), "No packet in the live record");
   await rows.first().click();
-  await expect(page.locator(".packet-gateways tbody tr")).toHaveCount(3, { timeout: 30000 });
+  await expect(page.locator(".packet-gateways .feed-item")).toHaveCount(3, { timeout: 30000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "no sideways scroll").toBe(0);
+  // A link covers the whole of its row or tile, so that is what is measured.
   const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#packet-detail a, #packet-detail button, #packet-detail summary")]
-    .filter((e) => e.offsetParent).map((e) => ({ text: (e.textContent || e.getAttribute("aria-label") || "").trim().slice(0, 30), w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }))
+    .filter((e) => e.offsetParent).map((e) => e.closest<HTMLElement>(".feed-item--link, .stat") ?? e).map((e) => ({ text: (e.textContent || e.getAttribute("aria-label") || "").trim().slice(0, 30), w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }))
     .filter((r) => r.h < 44 || r.w < 44));
   expect(small, "tap targets in the open packet").toEqual([]);
 });
@@ -152,25 +155,25 @@ test("several radios: heard, listening and missed, and unknown are kept apart", 
     return { ...body, packet: { ...body.packet, receivers: 2 }, copies: [first, second], notHeard: [alpine], unknown: [dorrington] };
   }));
   await page.goto("/mesh/packets/"); await ready(page);
-  const rows = page.locator("#packet-rows .packet-row");
+  const rows = page.locator("#packet-rows .packet-item a");
   test.skip(!(await rows.count()), "No packet in the live record");
-  await expect(rows.first()).toContainText(/2 of \d+ radios/);
   await rows.first().click();
   const detail = page.locator("#packet-detail");
   // One row per gateway; the count is of those that were listening.
-  const gateways = detail.locator(".packet-gateways tbody tr");
+  const gateways = detail.locator(".packet-gateways .feed-item");
   await expect(gateways).toHaveCount(4, { timeout: 30000 });
-  const reached = detail.locator(".packet-facts .stat").filter({ hasText: "Reached" });
+  const reached = detail.locator(".record__facts .stat").filter({ hasText: "Reached" });
   await expect(reached.locator(".stat__value")).toHaveText("2 of 3 gateways");
-  await expect(reached.locator(".badge")).toHaveText(["1 not listening"]);
+  // Which one was not listening is said in the list, once.
+  await expect(reached.locator(".badge")).toHaveCount(0);
   // A late copy is marked and still a copy; a repeater the API names is named.
   const late = gateways.filter({ hasText: "TEST Eagle Gtwy" });
-  await expect(late.locator(".packet-status")).toHaveText("Heard late");
-  await expect(late.locator("td[data-label='Last hop']")).toHaveText("TEST Named Repeater");
-  await expect(gateways.filter({ hasText: "TEST Alpine Gtwy" }).locator(".packet-status")).toHaveText("No copy");
-  await expect(gateways.filter({ hasText: "TEST Dorrington Gtwy" }).locator(".packet-status")).toHaveText("Not listening");
+  await expect(late.locator(".badge")).toHaveText("Heard late");
+  await expect(late).toContainText("Last through TEST Named Repeater");
+  await expect(gateways.filter({ hasText: "TEST Alpine Gtwy" }).locator(".badge")).toHaveText("No copy");
+  await expect(gateways.filter({ hasText: "TEST Dorrington Gtwy" }).locator(".badge")).toHaveText("Not listening");
   // A gateway with no copy has no hops, time or signal, and none is a zero.
-  await expect(gateways.filter({ hasText: "TEST Dorrington Gtwy" }).locator("td[data-label='Hops']")).toHaveText("—");
+  await expect(gateways.filter({ hasText: "TEST Dorrington Gtwy" })).not.toContainText(/hop|dB|\b0\b/);
   // The path is shown once; the switch above it offers only the gateways that have a copy.
   await expect(detail.locator(".packet-path")).toHaveCount(1);
   await expect(detail.locator(".packet-switch .segmented__option")).toHaveCount(2);
@@ -179,27 +182,25 @@ test("several radios: heard, listening and missed, and unknown are kept apart", 
   await expect(detail.locator(".packet-path .ds-timeline__item")).toHaveText([/^\s*Sent/, /^\s*1\s*TEST Named Repeater/, /^\s*Heard\s*TEST Eagle Gtwy/]);
 });
 
-test("an open packet is a header, four facts, one path and one table; the rest is folded", async ({ page }) => {
+test("an open packet is a header, its facts, one path and one list; the rest is folded", async ({ page }) => {
   await mockMesh(page);
   // An announcement: its node is the sender, and the title says so.
   await page.goto("/mesh/packets/?packet=00000000000000a2"); await ready(page);
   const detail = page.locator("#packet-detail");
   await expect(detail.locator(".record-header__title")).toHaveText("Announcement from TEST Dogwood Rptr", { timeout: 30000 });
-  await expect(page.locator("#trail")).toHaveText("Mesh network / Packets heard / Announcement from TEST Dogwood Rptr");
-  await expect(detail.locator(".packet-facts .stat__label")).toHaveText(["First heard", "Reached"]);
-  await expect(detail.locator(".packet-facts .stat").last().locator(".stat__value")).toHaveText("2 of 3 gateways");
-  await expect(detail.locator(".report-block h3")).toHaveText(["Path", "Gateways"]);
+  await expect(detail.locator(".record__facts .stat__label")).toHaveText(["First heard", "Reached"]);
+  await expect(detail.locator(".record__facts .stat").last().locator(".stat__value")).toHaveText("2 of 3 gateways");
+  await expect(detail.locator(".record-section__title")).toHaveText(["Path", "Gateways"]);
   await expect(detail.getByRole("radio", { name: "TEST Ridge Gtwy" })).toBeChecked();
   // Named hop: the name only. Shared prefix: the prefix and "1 of 2", never a name.
   const steps = detail.locator(".packet-path .ds-timeline__item");
   await expect(steps).toHaveText([/^\s*Sent\s*TEST Dogwood Rptr\s*$/, /^\s*1\s*TEST Cedar Rptr\s*$/, /^\s*2\s*e1\s*1 of 2\s*$/, /^\s*Heard\s*TEST Ridge Gtwy\s*$/]);
   await expect(detail.locator(".packet-path .ds-timeline")).toHaveAttribute("aria-label", "Path: TEST Dogwood Rptr, then TEST Cedar Rptr, then e1 (1 of 2), then TEST Ridge Gtwy");
-  const rows = detail.locator(".packet-gateways tbody tr");
-  await expect(rows.locator("th")).toHaveText(["TEST Ridge Gtwy", "TEST Harbor Gtwy", "TEST Summit Gtwy"]);
-  await expect(rows.locator(".packet-status")).toHaveText(["Heard", /^\s*Heard late\s*3 copies\s*$/, "No copy"]);
-  await expect(rows.nth(1).locator("td[data-label='Hops']")).toHaveText("5");
-  await expect(rows.nth(1).locator("td[data-label='SNR · RSSI']")).toHaveText("−1.5 dB · −112 dBm");
-  // The table fits its card: no column is cut off at the edge.
+  const rows = detail.locator(".packet-gateways .feed-item");
+  await expect(rows.locator(".feed-item__title")).toHaveText(["TEST Ridge Gtwy", "TEST Harbor Gtwy", "TEST Summit Gtwy"]);
+  await expect(rows.locator(".badge")).toHaveText(["Heard", "Heard late", "No copy"]);
+  await expect(rows.nth(1)).toContainText(/5 hops · −1\.5 dB · −112 dBm · 3 copies/);
+  // The list fits its card: no column is cut off at the edge.
   await page.setViewportSize({ width: 1440, height: 900 });
   expect(await detail.locator(".packet-gateways").evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth)).toBe(0);
   // The other gateway's path replaces the first; one prefix a single known node has is still not named.
@@ -218,15 +219,16 @@ test("an open packet is a header, four facts, one path and one table; the rest i
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   // A message: its text is the title, the channel and the name are facts, and a gateway that was not listening is a chip.
   await page.goto("/mesh/packets/?packet=00000000000000a1"); await ready(page);
-  await expect(detail.locator(".packet-facts .stat__label")).toHaveText(["Channel", "Name", "First heard", "Reached"], { timeout: 30000 });
-  const reached = detail.locator(".packet-facts .stat").last();
+  await expect(detail.locator(".record__facts .stat__label")).toHaveText(["Name", "Channel", "First heard", "Reached"], { timeout: 30000 });
+  const reached = detail.locator(".record__facts .stat").last();
   await expect(reached.locator(".stat__value")).toHaveText(mockRidge.name);
-  await expect(reached.locator(".badge")).toHaveText(["1 not listening"]);
-  await expect(detail.locator(".report-block h3").first()).toHaveText("Path");
+  // Which one was not listening is said in the list, once.
+  await expect(reached.locator(".badge")).toHaveCount(0);
+  await expect(detail.locator(".record-section__title").first()).toHaveText("Path");
   await expect(steps.first()).toHaveText(/^\s*Sent\s*Sender\s*Unknown\s*$/);
   await expect(steps.nth(4)).toHaveText(/^\s*4\s*9d\s*Unknown\s*$/);
   await expect(detail.locator(".packet-switch")).toHaveCount(0);
-  await expect(detail.locator(".packet-gateways tbody tr").last().locator(".packet-status")).toHaveText("Not listening");
+  await expect(detail.locator(".packet-gateways .feed-item").last().locator(".badge")).toHaveText("Not listening");
   await expect(detail.locator(".packet-gateways")).not.toContainText(/No copy|missed|did not hear/i);
   // On a phone the same packet is one column with nothing wider than the screen.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -242,20 +244,18 @@ test("an open packet is a header, four facts, one path and one table; the rest i
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   // Not repeated is said as that, never as zero hops.
   await page.goto("/mesh/packets/?packet=00000000000000a3"); await ready(page);
-  await expect(detail.locator(".packet-gateways tbody td[data-label='Hops']")).toHaveText("Not repeated", { timeout: 30000 });
+  await expect(detail.locator(".packet-gateways")).toContainText("Not repeated", { timeout: 30000 });
   // With no better title than its kind, the kind is said once: as the title, not also as a tag above it.
   await expect(detail.locator(".record-header__title")).toHaveText("Channel data");
   await expect(detail.locator(".record-header .feed-item__tag")).toHaveCount(0);
-  // One copy: its last hop is in the path, not also a column.
-  await expect(detail.locator(".packet-gateways thead th")).toHaveText(["Gateway", "Status", "Hops", "Heard (PT)", "SNR · RSSI"]);
   // Back and forward: the focus follows the reader, never left on the page's body.
   await page.locator(".record-header__actions a").click();
-  await page.locator("#packet-rows .packet-row").first().click();
+  await page.locator("#packet-rows .packet-item a").first().click();
   await expect(detail.locator(".record-header__title")).toBeFocused();
   await page.goBack();
   await expect(page.locator("#packet-detail .record-header")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
-  await page.locator("#packet-rows .packet-row").first().click();
+  await page.locator("#packet-rows .packet-item a").first().click();
   await expect(detail.locator(".record-header__title")).toBeFocused();
   await page.locator("#trail a").last().click();
   await expect(page.locator("#packet-detail .record-header")).toHaveCount(0);
@@ -274,14 +274,14 @@ test("a name from outside stays one bounded line: the title, the trail, the tile
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/mesh/packets/?packet=00000000000000a2"); await ready(page);
     const detail = page.locator("#packet-detail");
-    await expect(detail.locator(".packet-gateways tbody tr")).toHaveCount(2, { timeout: 30000 });
+    await expect(detail.locator(".packet-gateways .feed-item")).toHaveCount(2, { timeout: 30000 });
     const title = (await detail.locator(".record-header__title").textContent()) ?? "";
     expect([...title].length, "the title is bounded").toBeLessThanOrEqual(100);
     expect(title).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
     expect([...((await page.locator("#trail").textContent()) ?? "")].length).toBeLessThanOrEqual(90);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `no sideways scroll at ${width}`).toBe(0);
     const pane = (await detail.boundingBox())!.width;
-    for (const part of [".packet-facts .stat", ".packet-gateways", ".packet-path"]) for (const box of await detail.locator(part).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))) expect(box, `${part} at ${width}`).toBeLessThanOrEqual(pane + 1);
+    for (const part of [".record__facts .stat", ".packet-gateways", ".packet-path"]) for (const box of await detail.locator(part).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))) expect(box, `${part} at ${width}`).toBeLessThanOrEqual(pane + 1);
     expect(await detail.locator(".packet-gateways").evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth), `the table does not scroll in its box at ${width}`).toBeLessThanOrEqual(1);
   }
 });
@@ -294,16 +294,16 @@ test("only the newest copies were read: no gateway is said to have none, and man
   let answer: unknown = { ...body, packet: { ...body.packet, copiesCapped: true } };
   await page.route(ONE, (route) => json(route, answer));
   await page.goto("/mesh/packets/?packet=00000000000000a2"); await ready(page);
-  const detail = page.locator("#packet-detail"), reached = detail.locator(".packet-facts .stat").last();
+  const detail = page.locator("#packet-detail"), reached = detail.locator(".record__facts .stat").last();
   await expect(reached.locator(".stat__value")).toHaveText("2 gateways", { timeout: 30000 });
   await expect(reached.locator(".badge")).toHaveText(["Newest copies only"]);
-  await expect(detail.locator(".packet-gateways tbody tr").last().locator(".packet-status")).toHaveText("No copy listed");
-  await expect(detail.locator(".packet-facts, .packet-gateways").first()).not.toContainText(/of 3/);
+  await expect(detail.locator(".packet-gateways .feed-item").last().locator(".badge")).toHaveText("No copy listed");
+  await expect(detail.locator(".record__facts, .packet-gateways").first()).not.toContainText(/of 3/);
   await expect(detail.locator(".packet-gateways")).not.toContainText(/No copy$/m);
   // Twelve gateways with a copy: the choice of path is one control, not a wall of buttons.
   answer = { ...body, copies: many, notHeard: [], unknown: [] };
   await page.goto("/mesh/packets/?packet=00000000000000a2"); await ready(page);
-  await expect(detail.locator(".packet-gateways tbody tr")).toHaveCount(12, { timeout: 30000 });
+  await expect(detail.locator(".packet-gateways .feed-item")).toHaveCount(12, { timeout: 30000 });
   await expect(detail.locator(".packet-switch .segmented__option")).toHaveCount(0);
   expect((await detail.locator(".packet-switch").boundingBox())!.height).toBeLessThanOrEqual(64);
   expect((await detail.locator("#packet-path-gateway").boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -319,17 +319,14 @@ test("a record that cannot be read or is behind concludes nothing", async ({ pag
   await expect(page.locator("#packet-count")).toHaveText("The packet record could not be read.");
   expect((await page.locator(".browser-results").innerText()).match(/could not be read/g)?.length).toBe(1);
   await expect(page.locator(".browser-results").getByRole("button", { name: "Try again" })).toBeVisible();
-  await expect(page.locator(".packets-stats")).toContainText("Not known: the packet record could not be read");
   await expect(page.locator("#content")).not.toContainText(/No packets (on record|listed)/);
   await page.unroute(LIST);
   // Records stopped arriving three hours ago: the page says so and since when.
   await page.route((url) => url.pathname === "/api/v1/mesh/delivery", answer((body) => ({ ...body, stream: { ...body.stream, lastReceivedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() } })));
   await page.goto("/mesh/packets/"); await ready(page);
   await expect(page.locator(".packets-warning")).toHaveText(/No gateway record since .+ PT: later packets are not listed\.$/);
-  // No count of radios is given as fact: not in the tile, not in a row.
-  await expect(page.locator(".packets-stats .stat").first()).toContainText("Not known");
-  await expect(page.locator(".packets-stats .stat").first()).not.toContainText(/^\D*\d+\s*$/m);
-  await expect(page.locator("#packet-rows")).not.toContainText(/of \d+ radios/);
+  // No count of radios is given as fact.
+  await expect(page.locator(".grid-hero")).toContainText("Which gateway radios are reporting is not known.");
   await expect(page.locator(".packets-footnote")).not.toContainText("every few seconds");
 });
 
@@ -343,30 +340,30 @@ test("a packet that is gone, a filter and a phone", async ({ page }) => {
   await page.getByRole("link", { name: "Close this packet" }).click();
   await expect(page.locator(".browser-results")).toBeVisible();
   expect(new URL(page.url()).searchParams.get("kind")).toBe("ADVERT");
-  const kinds = await page.locator("#packet-rows .packet-row__kind").allTextContents();
-  expect(kinds.every((k) => k.startsWith("Node announcement")), "only node announcements are listed").toBe(true);
+  const kinds = await page.locator("#packet-rows .packet-item").allTextContents();
+  expect(kinds.every((k) => k.includes("Node announcement")), "only node announcements are listed").toBe(true);
   // A malformed id or kind is dropped from the address.
   await page.goto("/mesh/packets/?packet=nonsense&kind=EVERYTHING&at=yesterday"); await ready(page);
   expect(new URL(page.url()).search).toBe("");
-  const rows = page.locator("#packet-rows .packet-row");
+  const rows = page.locator("#packet-rows .packet-item a");
   if (await rows.count()) {
-    const box = await rows.first().boundingBox();
+    const box = await page.locator("#packet-rows .packet-item").first().boundingBox();
     expect(box!.height, "a row is a full tap target").toBeGreaterThanOrEqual(44);
     await rows.first().click();
     await expect(page.locator("#packet-detail .record-header__title")).not.toHaveText("Reading this packet…", { timeout: 30000 });
   }
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-  // The list starts on the first screen of a phone.
+  // The week and what the list under it holds are on the first screen of a phone.
   await page.goto("/mesh/packets/"); await ready(page);
-  if (await rows.count()) expect((await rows.first().boundingBox())!.y, "the first row is on the first screen").toBeLessThan(844 - 44);
+  await expect(page.locator(".packets-week .ds-heatmap")).toBeVisible({ timeout: 30000 });
+  expect((await page.locator("#packet-count").boundingBox())!.y, "the count is on the first screen").toBeLessThan(844 - 24);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
 test("the Mesh page leads to Packets heard, and it says what it is without JavaScript", async ({ page, request }) => {
   await page.goto("/mesh/"); await ready(page);
-  await page.locator(".grid-hero").getByRole("link", { name: "Follow a packet to the gateways" }).click();
-  await ready(page);
-  expect(new URL(page.url()).pathname).toBe("/mesh/packets/");
+  await page.locator(".mesh-arriving").getByRole("link", { name: "All packets" }).click();
+  await expect(page).toHaveURL(/\/mesh\/packets\//); await ready(page);
   await expect(page.locator("#trail a")).toHaveText("Mesh network");
   const body = await (await request.get("/mesh/packets/")).text();
   expect(body).toContain("What this page lists");
@@ -401,7 +398,7 @@ test("older packets are not read by themselves while the list is hidden, and onl
   // The controls on a phone are 44 px tall.
   await page.getByRole("link", { name: "Close this packet" }).click();
   expect((await page.locator("#packet-kind").boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await page.locator("#packet-rows .packet-row").first().click();
+  await page.locator("#packet-rows .packet-item a").first().click();
   await expect(page.locator(".browser-results")).toBeHidden();
   // Back at the list, a click reads a page and no run follows without the reader.
   await page.getByRole("link", { name: "Close this packet" }).click();

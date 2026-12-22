@@ -10,7 +10,7 @@ import type { Context } from "../context";
 import { data } from "../context";
 import { fmt } from "../render";
 import { viewFor } from "../../config/views";
-import { changeView, nodeUrl, packetsUrl, recordUrl, stateUrl } from "../state";
+import { nodeUrl, packetsUrl, recordUrl } from "../state";
 import { reportProfile } from "../report-profile";
 import type { Report } from "../event-model";
 import { attention, heatmapRows, ageText, lastActive, linkStrength, strengthTone, type MeshNode } from "../mesh-fleet";
@@ -21,9 +21,11 @@ import { against, countedHours, gatewayRhythm, type HourlyDelivery, type Rhythm 
 import { reporting, type Delivery, type Packet } from "../mesh-packets";
 import { nameText } from "../mesh-messages";
 import { packetItem, weekHeat } from "../mesh-parts";
+import { pageHero } from "../hero";
+import { mountNodes } from "./nodes";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
 import { html, nothing, repeat } from "@sierragridteam/design-system/lib/template";
-import { badge, callout, feedItem, moreLink, propertyList, recordHeader, recordLayout, recordSection, segmented, stat, trendList } from "@sierragridteam/design-system/lib/ui";
+import { badge, callout, feedItem, moreLink, propertyList, recordLayout, recordSection, segmented, stat, trendList } from "@sierragridteam/design-system/lib/ui";
 import { createGeoMap, type SierraGeoMap } from "@sierragridteam/design-system/lib/geo-map";
 import { defineSparkline } from "@sierragridteam/design-system/lib/sparkline";
 import { defineSelect } from "@sierragridteam/design-system/lib/select";
@@ -40,8 +42,7 @@ type Page = {
 export async function mount(ctx: Context) {
   const { state, client, $, signal } = ctx;
   const key = state.node;
-  // Without a radio there is no page: the list of them is on Mesh.
-  if (!key) return void (await import("@sierragridteam/design-system/lib/app")).navigate(stateUrl(changeView(state, "mesh")), { replace: true });
+  if (!key) return mountNodes(ctx);
   defineSparkline(); defineSelect();
   const id = `meshcore:${key}`;
   const phone = matchMedia("(max-width: 700px)");
@@ -51,7 +52,7 @@ export async function mount(ctx: Context) {
     get().then((value) => { if (!signal.aborted) store.set({ [name]: { state: "ready", value }, now: Date.now() } as unknown as Partial<Page>); },
       () => { if (!signal.aborted) store.set({ [name]: { state: "failed" } } as unknown as Partial<Page>); });
   const sleep = (ms: number) => new Promise<void>((done) => { const timer = setTimeout(done, ms); signal.addEventListener("abort", () => { clearTimeout(timer); done(); }, { once: true }); });
-  const waited = <T,>(get: () => Promise<T>) => readWithRetry(get, { sleep, aborted: () => signal.aborted });
+  const waited = <T,>(name: "hears" | "heardBy", get: () => Promise<T>) => readWithRetry(get, { sleep, aborted: () => signal.aborted, onWait: (waiting) => { if (!signal.aborted) store.set({ [name]: { state: "loading", waiting } } as Partial<Page>); } });
   const hoursEnd = Math.floor(Date.now() / HOUR) * HOUR, whole = Array.from({ length: DAYS * 24 }, (_, i) => hoursEnd - (DAYS * 24 - i) * HOUR);
 
   /** What the reads say of this radio, in one place. */
@@ -89,10 +90,14 @@ export async function mount(ctx: Context) {
   const link = (k: string, text: string) => html`<a href=${nodeUrl(state, k)}><bdi>${text}</bdi></a>`;
   const words = (g: { state: string }, what: string) => html`<p class="meta" role="status">${g.state === "failed" ? `${what} could not be read.` : `Reading ${what[0].toLowerCase()}${what.slice(1)}…`}</p>`;
 
+  const askHears = () => { store.set({ hears: { state: "loading" } }); void waited("hears", () => data(client.getMeshHeardFrom({}, { signal }))).then((a) => { if (!signal.aborted) store.set({ hears: a as Answer<HeardFrom> }); }); };
+  const askHeardBy = () => { store.set({ heardBy: { state: "loading" } }); void waited("heardBy", () => data(client.getMeshReachOf({ node: key }, { signal }))).then((a) => { if (!signal.aborted) store.set({ heardBy: a as Answer<ReachOf> }); }); };
+  const unanswered = (w: { text: string; retry: boolean }, again: () => void) => html`<p class="meta" role="status">${w.text}</p>${w.retry ? html`<p><button type="button" class="btn btn--outline btn--sm" @click=${again}>Try again</button></p>` : nothing}`;
+
   region($("content"), store, (s) => {
     const d = derived(s);
     if (s.report.state === "failed" && s.delivery.state !== "loading" && !d.receiver)
-      return callout(html`Grid has no record of a radio with this key, or it could not be read. ${moreLink(viewFor("mesh").path, "All radios")}`, { tone: "brass", title: "This radio is not on record" });
+      return callout(html`Grid has no record of a radio with this key, or it could not be read. ${moreLink(viewFor("node").path, "All nodes")}`, { tone: "brass", title: "This radio is not on record" });
     const gateway = !!d.receiver, last = d.receiver?.lastHeardHour ? Date.parse(d.receiver.lastHeardHour) : NaN;
     const state_ = gateway
       ? d.rep.state !== "current" ? { label: "Not known", tone: "muted" as const } : d.listening ? { label: "Listening", tone: "ok" as const } : { label: "Not listening", tone: "alarm" as const }
@@ -114,12 +119,9 @@ export async function mount(ctx: Context) {
     const profile = d.report ? reportProfile(d.report, [], s.now) : undefined;
     return recordLayout({
       class: "node-page",
-      header: recordHeader({
-        level: 1, title: d.name,
-        badges: [{ label: state_.label, tone: state_.tone }],
-        tags: [gateway ? "Gateway" : /repeater/i.test(d.node.type) ? "Repeater" : /companion/i.test(d.node.type) ? "Companion" : d.node.type || "Radio"],
-        meta: [gateway && d.active !== undefined ? `Announced itself ${ageText(s.now - d.active)} ago` : "", d.report?.areaLabel ?? "", `key ${key.slice(0, 6)}`].filter(Boolean).join(" · "),
-      }),
+      header: pageHero({ title: html`<bdi>${d.name}</bdi>`, lead: html`<span class="node-state">${badge(state_.label, { tone: state_.tone })}<span>${[
+        gateway ? "Gateway" : /repeater/i.test(d.node.type) ? "Repeater" : /companion/i.test(d.node.type) ? "Companion" : d.node.type || "Node",
+        gateway && d.active !== undefined ? `Announced itself ${ageText(s.now - d.active)} ago` : "", d.report?.areaLabel ?? "", `key ${key.slice(0, 6)}`].filter(Boolean).join(" · ")}</span></span>` }),
       notice: d.issues.length ? html`<ul class="node-issues">${d.issues.map((i) => html`<li>${badge(i.text, { tone: i.severity === "alarm" ? "alarm" : "elevated" })}</li>`)}</ul>` : nothing,
       facts,
       lead: d.rhythm
@@ -145,7 +147,7 @@ export async function mount(ctx: Context) {
 
   function hearsList(s: Page, d: ReturnType<typeof derived>) {
     const w = answerWords(s.hears, "what this gateway hears");
-    if (w) return html`<p class="meta" role="status">${w.text}</p>`;
+    if (w) return unanswered(w, askHears);
     const g = d.hears;
     if (!g) return html`<p class="meta">${d.listening ? "Nothing recorded in these hours." : "Not listening in these hours, so not known."}</p>`;
     return html`<div class="feed">${g.nodes.map((n) => feedItem({ dense: true, level: 3, title: html`<span class="mesh-dot" style=${`--key: var(--chart-${strengthTone[n.strength]})`}></span><bdi>${n.name}</bdi>`, href: nodeUrl(state, nodeKey(n.id)), place: n.signal,
@@ -182,7 +184,7 @@ export async function mount(ctx: Context) {
   }
   function heardBy(s: Page) {
     const w = answerWords(s.heardBy, "which gateways hear it");
-    if (w || s.heardBy.state !== "ready") return html`<p class="meta" role="status">${w?.text}</p>`;
+    if (w || s.heardBy.state !== "ready") return w ? unanswered(w, askHeardBy) : nothing;
     const view = reachOfView(s.heardBy.value);
     return html`${view.gateways.length ? html`<div class="feed">${view.gateways.map((g) => feedItem({ dense: true, level: 3, title: html`<bdi>${g.name}</bdi>`, href: nodeUrl(state, g.key), trailing: g.hops }))}</div>` : html`<p>${view.title}</p>`}
       ${view.lines.length ? html`<p class="node-chips">${view.lines.map((l) => badge(l, { tone: "muted", dot: false }))}</p>` : nothing}`;
@@ -198,14 +200,14 @@ export async function mount(ctx: Context) {
       const places = positions(s);
       const seen = { ...d.hears, at: d.at, nodes: d.hears.nodes.map((n) => ({ ...n, at: places.get(nodeKey(n.id)) })) };
       features = d.at ? mapFeatures(seen) : seen.nodes.filter((n) => n.at).map((n) => ({ type: "Feature", geometry: { type: "Point", coordinates: n.at }, properties: { id: n.id, node: n.id, label: n.name.replace(/^SIERRA /, ""), tone: strengthTone[linkStrength(n.snr)], radius: 7, z: 5, focus: true } }));
-    } else if (d.at) features = [{ type: "Feature", geometry: { type: "Point", coordinates: d.at }, properties: { label: d.name.replace(/^SIERRA /, ""), tone: "green", z: 5, focus: true } }, ...neighbourFeatures(d.at, d.around)];
+    } else if (d.at) features = [{ type: "Feature", geometry: { type: "Point", coordinates: d.at }, properties: { label: d.name.replace(/^SIERRA /, ""), tone: "green", z: 5, focus: true } }, ...neighbourFeatures(d.at, d.around, s.now)];
     const now = JSON.stringify(features.map((f) => [f.properties, f.geometry.coordinates]));
     host.hidden = !features.length;
     if (!features.length) return;
     const fc = { type: "FeatureCollection" as const, features };
     if (!map) {
       map = createGeoMap({ label: d.receiver ? "The repeaters this gateway hears" : "This radio and its neighbors", data: fc as any, basemap: true, fitFocus: true, labels: true, featureList: false,
-        card: (f) => { const p = f.properties ?? {}, k = nodeKey(String(p.key ?? p.node ?? "")); return html`<div class="mesh-card"><p class="mesh-card__title"><bdi>${p.label}</bdi></p>${k && k !== key ? html`<p class="mesh-card__more">${link(k, "Open this radio")}</p>` : nothing}</div>`; } });
+        card: (f) => { const p = f.properties ?? {}, k = nodeKey(String(p.key ?? p.node ?? "")); return html`<div class="mesh-card"><p class="mesh-card__title"><bdi>${p.label}</bdi></p>${k && k !== key ? html`<p class="mesh-card__more">${link(k, "Open this node")}</p>` : nothing}</div>`; } });
       host.replaceChildren(map);
     } else if (now !== drawn) map.data = fc as any;
     drawn = now;
@@ -215,14 +217,9 @@ export async function mount(ctx: Context) {
   let placed = new Map<string, [number, number]>();
   const positions = (_: Page) => placed;
 
-  // ---- The trail: Mesh network / this radio ----
-  const paintTrail = () => {
-    const here = $("trail").querySelector('[aria-current="page"]'), name = derived(store.get()).name;
-    if (here && here.textContent !== name) here.textContent = name;
-    document.title = document.title.replace(/^[^|·]*(?=[|·])/, `${name} `);
-  };
-  store.subscribe(paintTrail, { signal });
-  ctx.root.addEventListener("grid:trail", paintTrail, { signal });
+  const paintTitle = () => { document.title = document.title.replace(/^[^|·]*(?=[|·])/, `${derived(store.get()).name} `); };
+  store.subscribe(paintTitle, { signal });
+  ctx.root.addEventListener("grid:trail", paintTitle, { signal });
 
   // ---- Reads: the page is up at once and each fills in ----
   const from = new Date(whole[0]).toISOString(), to = new Date(hoursEnd).toISOString();
@@ -232,8 +229,8 @@ export async function mount(ctx: Context) {
   void read("delivery", () => data(client.getMeshDelivery({ bucket: "HOUR", from, to }, { signal }))).then(() => {
     const gateway = !!derived(store.get()).receiver;
     void read("packets", () => data(client.listMeshPackets({ limit: gateway ? 100 : 500, from: new Date(Date.now() - DAYS * 24 * HOUR).toISOString(), ...(gateway ? {} : { kind: "ADVERT" as const }) }, { signal })).then((r) => r.packets));
-    if (!gateway) return void waited(() => data(client.getMeshReachOf({ node: key }, { signal }))).then((a) => { if (!signal.aborted) store.set({ heardBy: a as Answer<ReachOf> }); });
-    void waited(() => data(client.getMeshHeardFrom({}, { signal }))).then((a) => { if (!signal.aborted) store.set({ hears: a as Answer<HeardFrom> }); });
+    if (!gateway) return askHeardBy();
+    askHears();
     void data(client.getMapLayer(state.place, "mesh_node")).then((layer: any) => {
       if (signal.aborted) return;
       placed = new Map(layer.features.filter((f: any) => f.geometry?.type === "Point" && f.properties?.mesh?.publicKey).map((f: any) => [String(f.properties.mesh.publicKey).toLowerCase(), f.geometry.coordinates]));

@@ -107,7 +107,7 @@ const parent = at === "cameras" ? "roads" : at && MESH_PAGES.includes(at) ? "mes
         <main id="main" data-view-root data-view={view.id} data-parent={parent} tabindex="-1">
           <nav
             id="trail"
-            class="grid-trail"
+            class="crumbs crumbs--kicker grid-trail"
             aria-label="Page hierarchy"
           ><slot name="trail" /></nav>
           <div id="view-period" hidden></div>

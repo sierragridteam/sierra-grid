@@ -22,12 +22,17 @@ export function weekHeat(p: { label: string; hours: number[]; rhythm: Rhythm; un
 }
 
 /** A packet somebody can read something in: a public message, or one that names who sent it. */
+/**
+ * A message on a channel the Grid does not publish: it was written for the
+ * people who hold that channel's key. Lists leave these out until asked.
+ */
+export const isPrivate = (p: Packet) => p.kind === "CHANNEL_TEXT" && !p.message;
 export const readable = (p: Packet) => !!(p.message || nameText(p.sender?.name) || nameText(p.check?.sender?.name));
 
 /** One packet in a list: who, or what was said; the kind only when there is nothing better to say. */
 export function packetItem(p: Packet, state: State, o: { selected?: boolean; onSelect?: () => void; level?: 3 | 4 } = {}) {
   const said = packetMessage(p.message), from = nameText(p.sender?.name) || nameText(p.check?.sender?.name), words = kindWords(p.kind);
-  const title = said ? html`<bdi>${said.sender}</bdi>` : from ? html`<bdi>${from}</bdi>` : words.label;
+  const title = said ? html`<bdi>${said.sender}</bdi>` : from ? html`<bdi>${from}</bdi>` : isPrivate(p) ? "Private message" : words.label;
   const under = said
     ? html`<p class="feed-item__place packet-said" dir="auto"><bdi>${said.text}</bdi>${said.textCut ? html` <span class="text-cut" dir="ltr">${CUT_NOTE.label}</span>` : nothing}</p>`
     : from ? html`<p class="feed-item__place">${words.label}</p>` : nothing;

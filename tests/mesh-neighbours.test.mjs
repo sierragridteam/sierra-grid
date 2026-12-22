@@ -36,22 +36,22 @@ test("neighbours are the other end of each of the node's links, busiest first, p
   assert.equal(list[1].distanceKm, undefined);
 });
 
-test("the map gets a muted line and a point per placed neighbour; width is traffic", () => {
-  const features = neighbourFeatures(at, neighbours(me, result, at));
+test("the map gets a line and a point per placed neighbour; width is traffic", () => {
+  const features = neighbourFeatures(at, neighbours(me, result, at), now);
   const lines = features.filter((f) => f.properties.kind === "link"), points = features.filter((f) => f.properties.kind === "neighbour");
-  assert.deepEqual(lines.map((f) => [f.properties.label, f.properties.tone]), [["Link to SIERRA Arnold Summit", "muted"], ["Link to Bear Valley", "muted"]]);
-  assert.ok(lines.every((f) => f.properties.opacity < 0.6));
+  assert.deepEqual(lines.map((f) => [f.properties.label, f.properties.tone]), [["Link to SIERRA Arnold Summit", "pine"], ["Link to Bear Valley", "pine"]]);
+  assert.ok(lines[1].properties.opacity < 0.5, "a link few packets crossed stays behind the land");
   assert.ok(lines[0].properties.weight > lines[1].properties.weight);
   assert.deepEqual(lines[0].geometry.coordinates, [at, [-120.35, 38.25]]);
   assert.deepEqual(points.map((f) => [f.properties.shortLabel, f.geometry.coordinates]), [["Arnold Summit", [-120.35, 38.25]], ["Bear Valley", [-120.04, 38.47]]]);
-  assert.deepEqual(neighbourFeatures(at, []), [], "nothing placed, nothing added: the report keeps its plain pin");
+  assert.deepEqual(neighbourFeatures(at, [], now), [], "nothing placed, nothing added: the report keeps its plain pin");
 });
 
 test("the first view is a set distance around the node, however far its links run", () => {
   const far = "ff".repeat(32);
   const wide = { ...result, links: [...result.links, { a: me, b: far, observations: 60, bestSnr: 6, daysActive: 2, lastSeen: ago(20) }],
     nodes: { ...result.nodes, [far]: { name: "Valley Tower", nodeType: "repeater", status: "ACTIVE", location: { lat: 37.3, lng: -121.9 } } } };
-  const view = (list) => neighbourFeatures(at, list).filter((f) => f.properties.focus);
+  const view = (list) => neighbourFeatures(at, list, now).filter((f) => f.properties.focus);
   const near = view(neighbours(me, result, at)), withFar = view(neighbours(me, wide, at));
   // Only two unseen corner points set the view, and a far neighbour does not move them.
   assert.deepEqual(withFar, near);

@@ -42,10 +42,10 @@ test("a radio opens from its row; a gateway says what it hears, and Back returns
   const gateway = week(page).locator(".ds-heatmap").first().locator(".ds-heatmap__label a").first();
   await gateway.click();
   await expect(page).toHaveURL(/\/mesh\/node\/\?node=[0-9a-f]{64}$/);
-  await expect(page.locator(".record-header__tags, .record-header").first()).toContainText("Gateway", { timeout: 30000 });
+  await expect(page.locator(".node-state")).toContainText("Gateway", { timeout: 30000 });
   await expect(page.locator("#neighbours")).toContainText("What it hears");
   await expect(page.locator("h1")).toHaveCount(1);
-  await expect(page.locator("#trail [aria-current]")).toHaveText(await page.locator("h1").innerText());
+  await expect(page.locator("#trail a")).toHaveText(["Mesh network", "Nodes"]);
   await accessible(page);
   await page.goBack();
   await expect(page).toHaveURL(/\/mesh\/$/);
@@ -62,18 +62,51 @@ test("old addresses lead to the radio's page", async ({ page }) => {
   await expect(page).toHaveURL(/\/mesh\/$/);
 });
 
-test("Packets lists what can be read and counts the rest, one press away", async ({ page }) => {
+test("Packets leaves out private messages and counts them, one press away", async ({ page }) => {
   await page.goto("/mesh/packets/");
   const rows = page.locator("#packet-rows .packet-item");
   await expect(rows.first()).toBeVisible({ timeout: 30000 });
-  await expect(page.locator("#packet-count")).toHaveText(/^\d+ readable of [\d,]+/);
-  const readable = await rows.count();
+  await expect(page.locator("#packet-count")).toHaveText(/^[\d,]+ of [\d,]+/);
+  await expect(rows.filter({ hasText: "Private message" })).toHaveCount(0);
   // On a wide screen the newest is open beside the list, without a step of history.
   await expect(page.locator(".packet-detail .record")).toBeVisible();
   await expect(page.locator(".packet-item .is-selected")).toHaveCount(1);
-  await page.getByRole("link", { name: /^Show all/ }).click();
+  await page.getByRole("link", { name: /^Show [\d,]+ private$/ }).click();
   await expect(page).toHaveURL(/show=all/);
-  await expect.poll(() => rows.count(), { timeout: 30000 }).toBeGreaterThan(readable);
+  await expect(rows.filter({ hasText: "Private message" }).first()).toBeAttached({ timeout: 30000 });
+  await page.getByRole("link", { name: "Hide private messages" }).click();
+  await expect(page).not.toHaveURL(/show=all/);
+});
+
+test("the tiles for nodes here and beyond open their tables, and a row its node", async ({ page }) => {
+  await page.goto("/mesh/"); await settled(page);
+  const tile = (label: string) => page.locator(".mesh-kpis .stat", { hasText: label });
+  const here = Number(await tile("Nodes here").locator(".stat__value").innerText());
+  await tile("Nodes here").getByRole("link").click();
+  await expect(page).toHaveURL(/\/mesh\/node\/$/);
+  await expect(page.locator("#mesh-node-rows tr")).toHaveCount(here, { timeout: 30000 });
+  await expect(page.locator("#trail a")).toHaveText(["Mesh network"]);
+  await accessible(page);
+  await page.goBack(); await settled(page);
+  await tile("Reaches").getByRole("link").click();
+  await expect(page).toHaveURL(/\/mesh\/node\/#beyond$/);
+  await expect(page.locator("#beyond")).toBeInViewport({ timeout: 30000 });
+  await page.locator("#beyond tbody a").first().click();
+  await expect(page).toHaveURL(/\/mesh\/node\/\?node=[0-9a-f]{64}$/);
+  await expect(page.locator("#trail a")).toHaveText(["Mesh network", "Nodes"]);
+});
+
+test("a page under Mesh starts where every other page does: a kicker, then the title", async ({ page }) => {
+  const top = async (path: string, kicker: string) => {
+    await page.goto(path); await expect(page.locator("h1")).toBeVisible({ timeout: 30000 });
+    const of = (selector: string) => page.locator(selector).first().evaluate((el) => { const r = el.getBoundingClientRect(), c = getComputedStyle(el); return { x: Math.round(r.x), size: c.fontSize, color: c.color, family: c.fontFamily }; });
+    return { kicker: await of(kicker), title: await of("h1"), y: Math.round((await page.locator("h1").boundingBox())!.y) };
+  };
+  const home = await top("/mesh/", ".page-header .kicker"), packets = await top("/mesh/packets/", "#trail a"), nodes = await top("/mesh/node/", "#trail a");
+  for (const under of [packets, nodes]) {
+    expect(under.kicker).toEqual(home.kicker); expect(under.title).toEqual(home.title);
+    expect(Math.abs(under.y - home.y)).toBeLessThanOrEqual(2);
+  }
 });
 
 test("hours nobody listened are said to be that, never an empty mesh", async ({ page }) => {

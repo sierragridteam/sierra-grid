@@ -5,7 +5,7 @@
 .mesh-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); color: var(--ink-secondary); }
 .mesh-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
 .mesh-key { display: inline-block; flex: none; }
-.mesh-key--line { width: 1.25rem; height: 3px; border-radius: 2px; background: var(--key); }
+.mesh-key--line { width: 1.25rem; height: 2px; border-radius: 2px; background: var(--key); }
 .mesh-key--weight { width: 1.25rem; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--ink-muted), var(--ink-secondary)); clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 60%); }
 .mesh-key--pulse { width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--chart-pine); box-shadow: 0 0 0 4px color-mix(in srgb, var(--chart-pine) 30%, transparent); }
 /* The card over the map for a clicked node or link (DS GeoMap `card`). */
@@ -31,6 +31,11 @@
 .packet-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
 /* One radio. The order and the blocks are the design system's record. */
+.node-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .node-issues, .node-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .node-raw { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: var(--space-4); align-items: start; }
 .node-page #week, .node-page #neighbours { scroll-margin-top: var(--space-5); }
+.node-page > .grid-hero { margin: 0; }
+@media (min-width: 1000px) { #here .node-name { white-space: nowrap; } }
+.node-battery { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--space-2); }
+#here, #beyond { scroll-margin-top: var(--space-5); }

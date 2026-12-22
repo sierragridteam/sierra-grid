@@ -51,11 +51,20 @@ export function linkStrength(snr: number): "strong" | "fair" | "weak" {
 }
 export const strengthTone = { strong: "pine", fair: "ochre", weak: "manzanita" } as const;
 
-/** Line weight by traffic (1–3.5 px), log-scaled so one busy link does not drown the rest. */
-export function linkWeight(observations: number, busiest: number) {
-  if (busiest <= 1) return 1.25;
-  return 1 + 2.5 * Math.log10(Math.max(1, observations)) / Math.log10(busiest);
+/**
+ * How a link is drawn: weight and opacity by how many packets it was seen to
+ * carry, green when it carried one in the last day (as a node is green when it
+ * is active) and grey when it did not. Its `bestSnr` draws nothing: that is the
+ * receiving gateway's reading of a packet's last hop, given to every link the
+ * packet crossed, so it says nothing of the link. A square root keeps the few
+ * busy links apart from the many a packet crossed once.
+ */
+export function linkLook(l: { observations: number; lastSeen: number }, busiest: number, now: number) {
+  const share = Math.sqrt(Math.min(1, Math.max(0, l.observations) / Math.max(1, busiest))), today = linkedToday(l.lastSeen, now);
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return { tone: today ? "pine" : "muted", weight: round(0.75 + 2 * share), opacity: round(today ? 0.35 + 0.5 * share : 0.3 + 0.2 * share) };
 }
+export const linkedToday = (lastSeen: number, now: number) => now - lastSeen <= DAY;
 
 export type Severity = "alarm" | "warn";
 export type Issue = { severity: Severity; text: string };
@@ -181,13 +190,6 @@ export function errorRateRows(nodes: MeshNode[], archives: Map<string, V1MeshTel
   }));
 }
 
-/** Links by strength band, for the link-quality panel. */
-export function strengthCounts(links: MeshLink[]) {
-  const counts = { strong: 0, fair: 0, weak: 0 };
-  for (const l of links) counts[linkStrength(l.bestSnr)]++;
-  return counts;
-}
-
 function mean(points: { time: number; value: number | null }[], from: number, to = Infinity) {
   const values = points.filter((p) => p.value !== null && p.time >= from && p.time < to).map((p) => p.value as number);
   return values.length ? values.reduce((a, b) => a + b, 0) / values.length : undefined;
@@ -200,4 +202,29 @@ function median(values: number[]) {
 export function ageText(ms: number) {
   const hours = ms / HOUR;
   return hours < 1 ? `${Math.max(1, Math.round(ms / 60_000))} min` : hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} days`;
+}
+
+const stamp = (v?: string | null) => { const t = v ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : undefined; };
+/** The two map layers as plain nodes and links. */
+export function readLayers(nodeLayer: any, linkLayer: any): { nodes: MeshNode[]; links: MeshLink[] } {
+  const nodes: MeshNode[] = nodeLayer.features.filter((f: any) => f.properties.mesh).map((f: any) => {
+    const m = f.properties.mesh, admin = m.admin?.lastSuccessAt ? m.admin : undefined;
+    return {
+      key: m.publicKey, name: m.name || f.properties.headline, type: m.nodeType || "", inRegion: m.inRegion !== false,
+      coordinates: f.geometry?.type === "Point" ? f.geometry.coordinates : undefined,
+      lastHeardAt: stamp(m.lastHeardAt), lastRelayedAt: stamp(m.lastRelayedAt), reachability: m.reachability,
+      admin: admin ? { lastSuccessAt: stamp(admin.lastSuccessAt), batteryVolts: admin.batteryVolts, reporterId: admin.reporterId } : undefined,
+    };
+  });
+  // The link layer carries the remote nodes it reaches (inRegion: false) as well as links.
+  for (const f of linkLayer?.features ?? []) {
+    const m = f.properties.mesh;
+    if (m && !nodes.some((n) => n.key === m.publicKey))
+      nodes.push({ key: m.publicKey, name: m.name || f.properties.headline, type: m.nodeType || "", inRegion: m.inRegion !== false, coordinates: f.geometry?.type === "Point" ? f.geometry.coordinates : undefined, lastHeardAt: stamp(m.lastHeardAt), lastRelayedAt: stamp(m.lastRelayedAt) });
+  }
+  const links: MeshLink[] = (linkLayer?.features ?? []).filter((f: any) => f.properties.meshLink && f.geometry?.type === "LineString").map((f: any) => {
+    const l = f.properties.meshLink;
+    return { a: l.a, b: l.b, observations: l.observations, bestSnr: l.bestSnr, lastSeen: Date.parse(l.lastSeen), coordinates: f.geometry.coordinates };
+  });
+  return { nodes, links };
 }

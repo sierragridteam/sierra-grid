@@ -46,7 +46,7 @@ async function run({ root: next, signal }: PageContext) {
     void navigate(stateUrl(state), { replace: true });
     return;
   }
-  history.replaceState(history.state, "", stateUrl(state));
+  history.replaceState(history.state, "", stateUrl(state) + location.hash);
   const ctx = makeContext(next, state, signal),
     { $ } = ctx;
   // Keep local period controls outside regions until the mounted domain places them.
@@ -100,13 +100,9 @@ async function run({ root: next, signal }: PageContext) {
   const url = location.pathname + location.search;
   const renderTrail = () => {
     const trail = $("trail");
-    const detail = state.topic === "mesh" && !!state.node;
-    // Messages, gateway reach and packets are pages under Mesh: the trail says so and leads back.
-    trail.innerHTML = MESH_PAGES.includes(state.topic)
-      ? `<a href="${esc(viewFor("mesh").path)}">${esc(viewFor("mesh").label)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc(viewFor(state.topic).label)}</span>`
-      : detail
-      ? `<a href="${esc(stateUrl({ ...state, record: "", ...(state.topic === "mesh" ? { node: "", compare: "" } : {}) }))}">${esc(viewFor(state.topic).label)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc($("content").querySelector("h1")?.textContent || "Detail")}</span>`
-      : "";
+    // Pages under Mesh name what is above them, in the kicker's place; the title under it is the page.
+    const above = MESH_PAGES.includes(state.topic) ? [viewFor("mesh"), ...(state.topic === "node" && state.node ? [viewFor("node")] : [])] : [];
+    trail.innerHTML = above.map((v) => `<a href="${esc(v.path)}">${esc(v.label)}</a>`).join('<span class="crumbs__sep" aria-hidden="true"> / </span>');
     try {
       const context = JSON.parse(
         sessionStorage.getItem("grid:investigation-return") || "null",
@@ -130,7 +126,7 @@ async function run({ root: next, signal }: PageContext) {
       /* A return trail is optional; deep links work independently. */
     }
     trail.hidden = !trail.childNodes.length;
-    // A view that adds its own crumb (an open packet) puts it back after the frame has written the trail.
+    // A view that adds its own step (an open packet on a phone) puts it back after the frame has written the trail.
     next.dispatchEvent(new Event("grid:trail"));
   };
   renderTrail();

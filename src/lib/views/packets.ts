@@ -1,7 +1,7 @@
 /**
  * Packets heard: a week of broadcasts by hour, and under it the packets of the
  * hour that was opened (or the newest), beside the one that is open. The list
- * leads with who sent a packet or what it said; packets nobody can read are
+ * leads with who sent a packet or what it said; private messages are
  * counted and one press away. The open packet is a record (`recordLayout`),
  * as a report on Events is. A caveat is a short
  * label; sentences live in the folded block. Every word is decided in
@@ -31,7 +31,7 @@ import {
 } from "../mesh-packets";
 import { lastHopShare, type HeardFrom } from "../mesh-reach";
 import { countedHours, nobodyListened, periodDay, periodTitle, streamRhythm, type Rhythm } from "../mesh-rhythm";
-import { packetItem, readable, weekHeat } from "../mesh-parts";
+import { isPrivate, packetItem, weekHeat } from "../mesh-parts";
 
 /**
  * Back and Forward mount the page again (the router's doing), and a page that
@@ -41,7 +41,7 @@ import { packetItem, readable, weekHeat } from "../mesh-parts";
 let traversed = false, lastOpen: { packet: string; at: string } | undefined;
 if (typeof addEventListener === "function") addEventListener("popstate", () => { traversed = true; });
 
-/** Most packets are ones nobody here can read, so a page is long enough to hold some that can be. */
+/** About four in ten packets are private messages, so a page is long enough to leave a full list. */
 const PAGE = 300, PERIOD_PAGE = 500;
 const HOUR = 3_600_000, WEEK_HOURS = 168;
 /**
@@ -74,8 +74,7 @@ export async function mount(ctx: Context) {
   const kind = (state.packetKind || "") as PacketKind | "";
   const phone = matchMedia("(max-width: 700px)");
   const from = Date.parse(state.packetsFrom || ""), to = Date.parse(state.packetsTo || ""), period = Number.isFinite(from) && Number.isFinite(to);
-  // Asking for a kind is asking to see it: nothing of that kind is held back.
-  const everything = !!state.packetsAll || !!kind;
+  const everything = !!state.packetsAll;
   const hoursEnd = Math.floor(Date.now() / HOUR) * HOUR;
   const store = createStore<Page>({
     packets: [], next: "", from: null, stalled: false, paused: false, layout: 0, loading: true, failed: false, loadingMore: false, pageError: "",
@@ -246,7 +245,7 @@ export async function mount(ctx: Context) {
     const rep = reporting(s.delivery, Date.now());
     const listState: ListState = { loading: s.loading, failed: s.failed, packets: s.packets, more: !!s.next, kind, from: s.from, stream: rep.state };
     const open = !!s.selected.packet;
-    const rows = everything ? s.packets : s.packets.filter(readable), held = s.packets.length - rows.length;
+    const rows = everything ? s.packets : s.packets.filter((p) => !isPrivate(p)), held = s.packets.length - rows.length;
     const unheard = period && s.week.state === "ready" && nobodyListened(from, to, s.week.value.hours, s.week.value.rhythm);
     const total = s.packets.length.toLocaleString("en-US");
     const count = period && !s.loading && !s.failed ? (unheard && !s.packets.length ? "No gateway was listening" : `${s.next ? "More than " : ""}${total} ${s.packets.length === 1 ? "packet" : "packets"}`) : "";
@@ -267,8 +266,8 @@ export async function mount(ctx: Context) {
           </form>
           <h2 id="packet-list-heading" class="sr-only" tabindex="-1">Packets, newest first</h2>
           <div class="browser-count">
-            <p id="packet-count" class="meta" role="status">${everything || s.failed || !s.packets.length ? (unheard && !s.packets.length ? "" : listCount(listState)) : `${rows.length.toLocaleString("en-US")} readable of ${total}${s.next ? " newest" : ""}`}</p>
-            ${!kind && s.packets.length && (held || state.packetsAll) ? html`<a class="filter-reset" href=${link({ packetsAll: !state.packetsAll, packet: "", packetAt: "" })}>${state.packetsAll ? "Only readable" : `Show all ${total}`}</a>` : nothing}
+            <p id="packet-count" class="meta" role="status">${!held || s.failed ? (unheard && !s.packets.length ? "" : listCount(listState)) : `${rows.length.toLocaleString("en-US")} of ${total}${s.next ? " newest" : ""}`}</p>
+            ${held || everything ? html`<a class="filter-reset" href=${link({ packetsAll: !state.packetsAll, packet: "", packetAt: "" })}>${everything ? "Hide private messages" : `Show ${held.toLocaleString("en-US")} private`}</a>` : nothing}
             ${s.readAt && !period ? html`<button type="button" class="filter-reset" ?disabled=${s.refreshing || s.loadingMore} @click=${() => void refresh()}>${s.refreshing ? "Reading…" : "Check for newer"}</button>` : nothing}
           </div>
           ${s.loading && !s.packets.length ? html`<div aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(() => html`<div class="skeleton skeleton--row"></div>`)}</div>` : nothing}
@@ -276,7 +275,7 @@ export async function mount(ctx: Context) {
             const on = packetDay(p.firstHeardAt), heading = !period && on !== day ? ((day = on), html`<li class="packet-day"><h3 class="browser-day">${on}</h3></li>`) : nothing;
             const current = p.hash === s.selected.packet && (!s.selected.at || s.selected.at === p.firstHeardAt);
             return html`${heading}<li class="packet-item" data-packet=${p.hash} data-at=${p.firstHeardAt}>${packetItem(p, state, { selected: current, onSelect: () => select({ packet: p.hash, at: p.firstHeardAt }) })}</li>`;
-          })}</ol>` : s.packets.length ? html`<div class="browser-empty"><h2>Nothing readable here</h2><p>${total} packets were heard: none named a sender or carried public text.</p></div>` : nothing}
+          })}</ol>` : s.packets.length ? html`<div class="browser-empty"><h2>Only private messages</h2><p>${total} heard, on channels Grid does not publish.</p></div>` : nothing}
           ${s.failed && !s.packets.length ? html`<p><button class="btn btn--outline" data-retry>Try again</button></p>`
             : s.failed ? html`<p class="meta" role="status">Newer packets could not be read; the list is as of ${fmt(s.readAt)}.</p>` : nothing}
           ${!s.loading && !s.failed && !s.packets.length ? (() => { const empty = unheard ? { title: "Not listening", text: "No gateway radio has a record of these hours, so what was sent is not known." } : period ? { title: "No packets listed", text: "None were recorded in this period." } : listEmpty(listState); return html`<div class="browser-empty"><h2>${empty.title}</h2><p>${empty.text}</p>${kind && !s.next ? moreLink(link({ packetKind: "" }), "Show every kind") : nothing}</div>`; })() : nothing}
@@ -294,23 +293,19 @@ export async function mount(ctx: Context) {
       <p class="meta packets-footnote" data-page-updated>${s.readAt ? `Read ${fmt(s.readAt)}. ` : s.failed ? "" : "Reading the record… "}${CAVEAT}</p>`;
   }, { signal });
 
-  // ---- The trail: Mesh network / Packets heard / this packet ----
+  // ---- The trail: a phone shows an open packet alone, so the list is a step above it ----
   const stacked = matchMedia("(max-width: 1099px)");
   stacked.addEventListener("change", () => paintTrail(store.get()), { signal });
   const paintTrail = (s: Page) => {
-    const trail = $("trail"), mesh = viewFor("mesh"), here = viewFor("packets");
-    const crumb = (text: string, href?: string) => { const el = document.createElement(href ? "a" : "span"); el.textContent = text; if (href) (el as HTMLAnchorElement).href = href; else el.setAttribute("aria-current", "page"); return el; };
-    const gap = () => { const el = document.createElement("span"); el.setAttribute("aria-hidden", "true"); el.textContent = " / "; return el; };
-    const title = !s.selected.packet ? "" : s.opened.state === "ready" ? packetTitle(s.opened.value.packet, packetMessage(s.opened.value.packet.message)?.text).title : "Packet";
-    // Where the open packet stands alone (a phone), its kind and title are right under the trail, so the trail ends at the list.
-    const clipped = [...title].length > 40 ? `${[...title].slice(0, 40).join("").trimEnd()}…` : title;
-    const short = stacked.matches ? "" : clipped;
-    const list = crumb(here.label, title ? link({ packet: "", packetAt: "" }) : undefined);
-    if (title) list.addEventListener("click", (event) => { const e = event as MouseEvent; if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); select({ packet: "", at: "" }); });
-    const want = [mesh.label, here.label, short].filter(Boolean).join(" / ");
-    if (trail.textContent === want && !!trail.querySelector("a + span + a") === !!title) return;
-    trail.replaceChildren(crumb(mesh.label, mesh.path), gap(), list, ...(short ? [gap(), crumb(short)] : []));
-    trail.hidden = false;
+    const trail = $("trail"), had = trail.querySelector("[data-list]"), alone = stacked.matches && !!s.selected.packet;
+    if (alone === !!had) return;
+    if (had) { had.previousElementSibling?.remove(); had.remove(); return; }
+    const gap = Object.assign(document.createElement("span"), { className: "crumbs__sep", textContent: " / " });
+    gap.setAttribute("aria-hidden", "true");
+    const list = Object.assign(document.createElement("a"), { textContent: viewFor("packets").label, href: link({ packet: "", packetAt: "" }) });
+    list.dataset.list = "";
+    list.addEventListener("click", (e) => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); select({ packet: "", at: "" }); });
+    trail.querySelector("a")!.after(gap, list);
   };
   store.subscribe(paintTrail, { signal });
   ctx.root.addEventListener("grid:trail", () => paintTrail(store.get()), { signal });
@@ -378,7 +373,8 @@ export async function mount(ctx: Context) {
   // the open packet says for itself that it is being read.
   selection = urlState(selectionSchema, { signal });
   let quietly = false;
-  selection.subscribe((to) => { void open(to, !quietly); }, { signal });
+  // Said of the next step only: the page hears of a step after the call that made it.
+  selection.subscribe((to) => { const byReader = !quietly; quietly = false; void open(to, byReader); }, { signal });
   const byHistory = traversed;
   traversed = false;
   void open(selection.get(), byHistory && !!selection.get().packet);
@@ -388,11 +384,11 @@ export async function mount(ctx: Context) {
   if (signal.aborted) return;
   store.set({ loading: false });
   // Beside a list there is room for a packet, so the newest is open, as on Events. It takes no focus and no step of history.
-  const first = (everything ? store.get().packets : store.get().packets.filter(readable))[0];
+  const first = (everything ? store.get().packets : store.get().packets.filter((p) => !isPrivate(p)))[0];
   if (first && wide() && !byHistory && !selection.get().packet) {
     const to = { packet: first.hash, at: first.firstHeardAt };
     history.replaceState(history.state, "", selection.href(to));
-    quietly = true; selection.set(to); quietly = false;
+    quietly = true; selection.set(to);
   }
   // Back to the list from a packet: the focus goes to that packet's row, or the list's heading, not to nothing.
   if (byHistory && !selection.get().packet) requestAnimationFrame(() => {

@@ -22,7 +22,7 @@
  *   said to be busy. It is never an empty answer.
  */
 import { regionTimeZone } from "./time.ts";
-import { linkStrength, linkWeight, strengthTone } from "./mesh-fleet.ts";
+import { linkLook, linkStrength } from "./mesh-fleet.ts";
 import { nameText } from "./mesh-messages.ts";
 import { dayAndMinute } from "./mesh-packets.ts";
 
@@ -356,7 +356,8 @@ type Feature = { type: "Feature"; geometry: { type: "Point"; coordinates: Positi
 /**
  * What is drawn for one gateway: the gateway, each named node it hears that
  * shares a position, and a line between them. Its width is the node's share
- * of the gateway's packets, its colour the signal the copies arrived at.
+ * of the gateway's packets, drawn as on the Mesh map: all of it is of the last
+ * day. The signal is beside each name in the list.
  * Nothing for a gateway that cannot be placed.
  */
 export function mapFeatures(g: GatewayHears): Feature[] {
@@ -368,7 +369,7 @@ export function mapFeatures(g: GatewayHears): Feature[] {
     if (!n.at) continue;
     lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: [n.at, g.at] }, properties: {
       id: `hears:${g.id}:${n.id}`, kind: "hears", gateway: g.id, node: n.id, label: `${g.name} hears ${n.name}`, description: `${plural(n.packets, "packet")}${n.signal ? `, ${n.signal}` : ""}. The node is named by inference from a key prefix.`,
-      tone: strengthTone[n.strength], weight: linkWeight(n.packets, busiest), opacity: 0.85, z: 3 } });
+      ...linkLook({ observations: n.packets, lastSeen: 0 }, busiest, 0), z: 3 } });
     points.push({ type: "Feature", geometry: { type: "Point", coordinates: n.at }, properties: { id: `node:${n.id}`, kind: "node", node: n.id, label: n.name, shortLabel: n.name.replace(/^SIERRA /, ""), description: `${plural(n.packets, "packet")} heard directly by the gateway.`, radius: 6, z: 5, focus: true } });
   }
   return [...lines, ...points];

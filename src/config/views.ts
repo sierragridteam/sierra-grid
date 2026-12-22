@@ -74,7 +74,7 @@ export const views = [
   {
     id: "node",
     path: "/mesh/node/",
-    label: "Radio",
+    label: "Nodes",
     module: "node",
     defaultMode: "now",
     days: 1,
