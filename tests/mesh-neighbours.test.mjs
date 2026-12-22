@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { distanceKm, neighbourFacts, neighbourFeatures, VIEW_KM, neighbourStat, neighbours } from "../src/lib/mesh-neighbours.ts";
+import { distanceKm, neighbourFeatures, VIEW_KM, neighbours } from "../src/lib/mesh-neighbours.ts";
 
 const now = Date.parse("2026-11-29T12:00:00Z");
 const ago = (minutes) => new Date(now - minutes * 60_000).toISOString();
@@ -63,19 +63,5 @@ test("the first view is a set distance around the node, however far its links ru
     assert.ok(Math.abs(north - east) < 0.1 && north > VIEW_KM / 2 && north < VIEW_KM);
   }
   const list = neighbours(me, wide, at);
-  assert.equal(neighbourStat(list, "72h", true), "5 observed in the last 72 h · 2 not drawn: no shared position");
 });
 
-test("the stat counts every neighbour and says which could not be drawn; none observed is not none", () => {
-  const list = neighbours(me, result, at);
-  assert.equal(neighbourStat(list, "72h", true), "4 observed in the last 72 h · 2 not drawn: no shared position");
-  assert.equal(neighbourStat(list.slice(0, 1), "72h", true), "1 observed in the last 72 h");
-  assert.equal(neighbourStat(list, "72h", false), "4 observed in the last 72 h · not drawn: this node shares no position");
-  assert.equal(neighbourStat([], "72h", true), "None observed in the last 72 h");
-});
-
-test("a neighbour's card states the link: traffic, when, and distance when both are placed", () => {
-  const [arnold, roof] = neighbours(me, result, at);
-  assert.deepEqual(neighbourFacts(arnold, now).map((f) => `${f.label}: ${f.value}`), ["Packets: 279", "Last seen: 5 min ago", "Distance: 7.3 km"]);
-  assert.deepEqual(neighbourFacts(roof, now).map((f) => f.label), ["Packets", "Last seen"]);
-});

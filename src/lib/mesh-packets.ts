@@ -157,36 +157,6 @@ export function reporting(read: Read<Delivery>, now: number): Reporting {
 
 /** One packet in the list is its hash and when it was first heard: a hash heard again later is another packet. */
 export const packetKey = (p: { hash: string; firstHeardAt: string }) => `${p.hash}@${p.firstHeardAt}`;
-export type PacketRow = { key: string; hash: string; at: string; time: string; day: string; kind: string; hops: string; hopsFull: string; heard: string };
-/**
- * A row: time, kind, the most hops any recorded copy took ("up to 9"), and
- * how many radios recorded it. `of` is how many radios are reporting now; it
- * is given only for a packet recent enough for that number to be about it,
- * and it is never smaller than the radios that did record the packet.
- */
-export function packetRow(p: Packet, of?: number): PacketRow {
-  const time = packetClock(p.firstHeardAt), words = kindWords(p.kind), hops = mostHopsText(p.maxHops);
-  const total = of === undefined ? undefined : Math.max(of, p.receivers);
-  const heard = total !== undefined && total > 1 ? `${p.receivers} of ${total} radios` : plural(p.receivers, "radio");
-  return { key: packetKey(p), hash: p.hash, at: p.firstHeardAt, time, day: packetDay(p.firstHeardAt), kind: words.label, hops: hops.short, hopsFull: hops.full, heard };
-}
-/** The "heard by" column earns its place only when radios can differ: several reporting, or a packet several recorded. */
-export const showHeardBy = (packets: Packet[], reportingNow: number) => reportingNow > 1 || packets.some((p) => p.receivers > 1);
-/**
- * How many radios a row's count is out of. The number reporting now is about
- * recent packets only: for one from before `recentFrom` it is not known how
- * many were listening, and the row gives the count alone.
- */
-export const outOf = (p: Packet, reportingNow: number, recentFrom: number): number | undefined =>
-  reportingNow > 1 && ms(p.firstHeardAt) >= recentFrom ? reportingNow : undefined;
-
-/** The middle and the range of the longest path each listed packet was recorded taking (`maxHops`); nothing when none was flooded. */
-export function hopSpread(packets: Packet[]): { median: number; min: number; max: number; count: number } | undefined {
-  const hops = packets.map((p) => p.maxHops).filter((h): h is number => typeof h === "number").sort((a, b) => a - b);
-  if (!hops.length) return undefined;
-  const mid = hops.length >> 1;
-  return { median: hops.length % 2 ? hops[mid] : Math.round((hops[mid - 1] + hops[mid]) / 2), min: hops[0], max: hops.at(-1)!, count: hops.length };
-}
 
 export type ListState = {
   loading: boolean; failed: boolean; packets: Packet[];
@@ -239,18 +209,6 @@ export function listEmpty(s: ListState): { title: string; text: string } {
   if (s.kind === "RADIO_CHECK")
     return { title: "No radio checks on record", text: `None recorded ${since}. SIERRA has not turned them on.` };
   return { title: `No ${what} on record`, text: `None recorded ${since}.` };
-}
-/** The tile and the one-line summary of the longest paths in the list. */
-export function hopSummary(packets: Packet[], s: Pick<ListState, "loading" | "failed">): { value: string; sub: string; line: string } {
-  const spread = hopSpread(packets);
-  if (spread) {
-    const range = spread.min === spread.max ? `${spread.min}` : `${spread.min} to ${spread.max}`;
-    return { value: `${plural(spread.median, "hop")} typical`, sub: `${range} in the ${spread.count.toLocaleString("en-US")} listed`,
-      line: `Longest path: typically ${plural(spread.median, "hop")}.` };
-  }
-  if (s.failed && !packets.length) return { value: "—", sub: "Not known: the packet record could not be read", line: "" };
-  if (s.loading) return { value: "…", sub: "Reading the packet record", line: "" };
-  return { value: "—", sub: "No repeated packet in the list", line: "" };
 }
 
 // ---- One packet ------------------------------------------------------------

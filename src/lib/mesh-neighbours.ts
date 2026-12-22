@@ -10,7 +10,7 @@
  * gateway's reading of a packet's last hop, not of this link. A neighbour that
  * shares no position cannot be drawn; it is counted, never placed.
  */
-import { ageText, linkLook } from "./mesh-fleet.ts";
+import { linkLook } from "./mesh-fleet.ts";
 
 export type NodeLinks = {
   window: string;
@@ -93,31 +93,4 @@ export function neighbourFeatures(at: [number, number], list: Neighbour[], now: 
     properties: { kind: "neighbour", key: n.key, label: n.name, shortLabel: n.name.replace(/^SIERRA /, ""), tone: "muted", radius: 5, z: 3 },
   }));
   return [...viewCorners(at), ...lines, ...points];
-}
-
-const windowText = (window: string) => {
-  const hours = /^(\d+)h$/.exec(window)?.[1];
-  return hours ? `${hours} h` : window;
-};
-
-/**
- * The Neighbors line of the report's Mesh activity: how many, over what
- * window, and how many the map cannot draw. "None observed" is not "none":
- * links are learned only from paths the Grid could resolve.
- */
-export function neighbourStat(list: Neighbour[], window: string, placedSelf: boolean) {
-  const span = `in the last ${windowText(window)}`;
-  if (!list.length) return `None observed ${span}`;
-  const unplaced = list.filter((n) => !n.coordinates).length;
-  const note = !placedSelf ? "not drawn: this node shares no position" : unplaced ? `${unplaced} not drawn: no shared position` : "";
-  return [`${list.length} observed ${span}`, note].filter(Boolean).join(" · ");
-}
-
-/** One neighbour's link as the map card states it. */
-export function neighbourFacts(n: Neighbour, now: number) {
-  return [
-    { label: "Packets", value: n.observations.toLocaleString("en-US") },
-    { label: "Last seen", value: Number.isFinite(n.lastSeen) ? `${ageText(now - n.lastSeen)} ago` : "—" },
-    ...(n.distanceKm === undefined ? [] : [{ label: "Distance", value: `${n.distanceKm < 10 ? n.distanceKm.toFixed(1) : Math.round(n.distanceKm)} km` }]),
-  ];
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attention, errorRateRows, fleetTraffic, heatmapRows, hourBuckets, lastActive, linkLook, linkStrength, nodeTone, readLayers } from "../src/lib/mesh-fleet.ts";
+import { attention, errorRateRows, heatmapRows, hourBuckets, lastActive, linkLook, linkStrength, nodeTone, readLayers } from "../src/lib/mesh-fleet.ts";
 
 const now = Date.parse("2026-11-10T00:00:00Z");
 const H = 3_600_000;
@@ -73,15 +73,13 @@ test("mesh activity and a monitor's read are separate: each qualifies the other,
   assert.deepEqual([of("Stale read").worst, of("Stale read").issues.map((i) => i.text)], ["alarm", ["Silent on the mesh for 3 days"]]);
 });
 
-test("heatmap rows are hourly means; missing hours stay null; traffic is the median reporting node", () => {
+test("heatmap rows are hourly means; missing hours stay null", () => {
   const buckets = hourBuckets(now, 1);
   assert.equal(buckets.length, 24);
   assert.equal(buckets.at(-1), now - H);
   const rows = heatmapRows([node()], new Map([["k1", archive([sample(now - 90 * 60_000, { batteryVolts: 3.9 }), sample(now - 80 * 60_000, { batteryVolts: 4.1 })])]]), "batteryVolts", buckets);
   assert.equal(rows[0].values.at(-2), 4.0);
   assert.equal(rows[0].values.at(-1), null);
-  const traffic = fleetTraffic([{ values: [1, null] }, { values: [2, null] }, { values: [90, null] }], [0, H]);
-  assert.deepEqual(traffic.map((t) => [t.value, t.reporting]), [[2, 3], [null, 0]]);
 });
 
 test("error rate is errors over everything received, per hour", () => {

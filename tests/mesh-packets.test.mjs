@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ABOUT, ABOUT_DATA, CAVEAT, PACKET_KINDS, TITLE_MAX, gatewayRows, hopSpread, hopSummary, hopWords, hopsText, isPacketHash, kindWords, linkRows, listCount, listEmpty, listEnd, mostHopsText, outOf, packetClock, packetDay,
-  packetFacts, packetFailure, lastHopsDiffer, named, packetKey, packetReach, packetRow, packetTitle, pathSteps, reporting, showHeardBy, signalShort, signalText, STREAM_STALE_MS,
+  ABOUT, ABOUT_DATA, CAVEAT, PACKET_KINDS, TITLE_MAX, gatewayRows, hopWords, hopsText, isPacketHash, kindWords, linkRows, listCount, listEmpty, listEnd, mostHopsText, packetClock, packetDay,
+  packetFacts, packetFailure, lastHopsDiffer, named, packetKey, packetReach, packetTitle, pathSteps, reporting, signalShort, signalText, STREAM_STALE_MS,
 } from "../src/lib/mesh-packets.ts";
 
 const now = Date.parse("2026-12-10T20:35:00Z");
@@ -40,49 +40,15 @@ test("hops: none is not zero, and zero is heard directly", () => {
   assert.equal(hopsText(35), "35 hops");
 });
 
-test("a row's hops are the most any copy took, so it says up to: the open packet's first copy can be fewer", () => {
-  const row = packetRow(packet({ maxHops: 35 }));
-  assert.deepEqual([row.time, row.kind, row.hops, row.hopsFull, row.heard], ["11:53:39", "Channel message", "up to 35", "up to 35 hops", "1 radio"]);
+test("the list's hops are the most any copy took, so they say up to: the open packet's first copy can be fewer", () => {
   assert.deepEqual(mostHopsText(1), { short: "up to 1", full: "up to 1 hop" });
   assert.deepEqual(mostHopsText(0), { short: "Direct", full: "heard directly" }, "no copy took a hop: every one was direct");
   assert.deepEqual(mostHopsText(null), { short: "Not repeated", full: "not repeated" });
   // The row and the headline of the same packet: 3 at most in the list, 2 for the first copy. Neither denies the other.
   const p = packet({ maxHops: 3 });
   const d = { packet: p, copies: [copy(pinebrook, [hop("7b", 4), hop("cb", 5)], { timesHeard: 2 })], notHeard: [], unknown: [], links: [] };
-  assert.equal(packetRow(p).hops, "up to 3");
   assert.equal(packetReach(d).sub, "2 hops");
   assert.equal(packetFacts(p)[2].value, "3 hops", "the longest path is its own fact, in the details");
-  assert.equal(row.key, packetKey(packet()));
-  assert.ok(!showHeardBy([packet()], 1), "one radio, one receiver each: the column would repeat itself");
-  assert.ok(showHeardBy([packet()], 2));
-  assert.ok(showHeardBy([packet({ receivers: 2 })], 1), "a packet two radios recorded is worth the column whatever is reporting now");
-});
-
-test("with several radios a row says how many heard it out of those reporting, never fewer than heard it", () => {
-  assert.equal(packetRow(packet({ receivers: 2 }), 3).heard, "2 of 3 radios");
-  assert.equal(packetRow(packet({ receivers: 3 }), 2).heard, "3 of 3 radios", "a radio that began reporting within the hour is not counted yet; the packet's own count stands");
-  assert.equal(packetRow(packet({ receivers: 2 })).heard, "2 radios", "no denominator for a packet the count of radios is not about");
-  const recentFrom = Date.parse("2026-12-09T20:00:00Z");
-  assert.equal(outOf(packet(), 3, recentFrom), 3);
-  assert.equal(outOf(packet({ firstHeardAt: "2026-12-05T10:00:00Z" }), 3, recentFrom), undefined, "how many were listening five days ago is not what is reporting now");
-  assert.equal(outOf(packet(), 1, recentFrom), undefined);
-  assert.equal(outOf(packet(), 3, NaN), undefined, "delivery not read: no denominator");
-});
-
-test("the typical path is the middle of the listed packets, and packets that were not flooded are left out", () => {
-  assert.deepEqual(hopSpread([packet({ maxHops: 4 }), packet({ maxHops: 35 }), packet({ maxHops: 8 }), packet({ maxHops: null })]), { median: 8, min: 4, max: 35, count: 3 });
-  assert.equal(hopSpread([packet({ maxHops: null })]), undefined);
-  assert.equal(hopSpread([]), undefined);
-});
-
-test("the longest-path figure is named for what it is, and is not a number when the record was not read", () => {
-  const some = hopSummary([packet({ maxHops: 4 }), packet({ maxHops: 35 }), packet({ maxHops: 8 })], { loading: false, failed: false });
-  assert.equal(some.value, "8 hops typical");
-  assert.equal(some.sub, "4 to 35 in the 3 listed");
-  assert.equal(some.line, "Longest path: typically 8 hops.");
-  assert.deepEqual(hopSummary([], { loading: false, failed: true }), { value: "—", sub: "Not known: the packet record could not be read", line: "" });
-  assert.equal(hopSummary([], { loading: true, failed: false }).value, "…");
-  assert.equal(hopSummary([], { loading: false, failed: false }).sub, "No repeated packet in the list");
 });
 
 test("one radio reporting: it is named", () => {

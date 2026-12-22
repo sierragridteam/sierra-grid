@@ -161,19 +161,6 @@ export function heatmapRows(nodes: MeshNode[], archives: Map<string, V1MeshTelem
 }
 
 /**
- * Mesh activity per hour: the median node's packet rate. A flooded packet is
- * heard by every node, so summing nodes counts it once per node; the median
- * node is what one node on this mesh typically hears, and a single node's
- * burst does not swing it.
- */
-export function fleetTraffic(rows: { values: (number | null)[] }[], buckets: number[]) {
-  return buckets.map((time, i) => {
-    const values = rows.map((r) => r.values[i]).filter((v): v is number => v !== null);
-    return { time, value: median(values) ?? null, reporting: values.length };
-  });
-}
-
-/**
  * Receive errors as a percentage of everything the node took in, per hourly
  * bucket (null where either rate is missing or nothing arrived). Raw error
  * counts follow traffic; the share shows a node whose radio is struggling.

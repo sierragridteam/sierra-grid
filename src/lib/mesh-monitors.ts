@@ -62,23 +62,5 @@ export function verdict(r: Radio, now: number): Verdict {
   return { tone: "ok", label: "Reachable", detail: `Read ${since(r.read, now)} ago`, due: scheduled ? r.tried + REPEATER_EVERY : undefined };
 }
 
-/** Reporters with the radios each reports for: the relay first, gateways before repeaters, problems first. */
-export function monitorGroups(list: Radio[], reporters: Reporter[], now: number) {
-  const ids = [...new Set(list.map((r) => r.reporterId))].sort((a, b) => Number(b === "relay") - Number(a === "relay") || a.localeCompare(b));
-  const order = { alarm: 0, elevated: 1, ok: 2 };
-  return ids.map((id) => {
-    const source = reporters.find((s) => s.id === id);
-    const mine = list.filter((r) => r.reporterId === id).map((r) => ({ ...r, verdict: verdict(r, now) }))
-      .sort((a, b) => Number(b.role === "gateway") - Number(a.role === "gateway") || order[a.verdict.tone] - order[b.verdict.tone] || a.name.localeCompare(b.name));
-    const last = ms(source?.lastSuccessAt);
-    return {
-      id, name: source?.name ?? id, reporting: source ? source.status === "OK" : undefined, status: source?.status,
-      lastReport: last, every: source?.pollIntervalSeconds,
-      gateways: mine.filter((r) => r.role === "gateway"), repeaters: mine.filter((r) => r.role === "repeater"),
-      down: mine.filter((r) => r.verdict.tone === "alarm").length,
-    };
-  });
-}
-
 /** Whether a repeater's reads follow the relay's schedule (and so can be "due" or "overdue" by it). */
 export const onRelaySchedule = (reporterId?: string | null) => reporterId === "relay";

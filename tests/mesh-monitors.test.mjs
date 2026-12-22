@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { monitorGroups, radios, verdict } from "../src/lib/mesh-monitors.ts";
+import { radios, verdict } from "../src/lib/mesh-monitors.ts";
 
 const now = Date.parse("2026-11-14T00:07:00Z");
 const node = (name, nodeType, admin) => ({ id: `meshcore:${name}`, headline: nodeType === "companion" ? `${name} (companion)` : name, mesh: { publicKey: name.padEnd(8, "0"), name, nodeType, telemetry: admin ? { admin } : {} } });
@@ -44,12 +44,3 @@ test("a gateway not read lately is not called down: no try is recorded while it 
   assert.deepEqual([verdict(other, now).label, verdict(other, now).due], ["Reachable", undefined]);
 });
 
-test("groups: the relay first, gateways before repeaters, problems first, with the reporter's own state", () => {
-  const groups = monitorGroups(radios(events), [
-    { id: "relay", name: "SIERRA Mesh Relay", status: "OK", lastSuccessAt: "2026-11-14T00:06:19Z", pollIntervalSeconds: 60 },
-    { id: "alanpi", name: "SIERRA Dorrington MeshCore Gateway", status: "STALE", lastSuccessAt: "2026-11-13T22:41:33Z", pollIntervalSeconds: 60 },
-  ], now);
-  assert.deepEqual(groups.map((g) => [g.id, g.name, g.reporting, g.gateways.length, g.repeaters.length, g.down]), [
-    ["relay", "SIERRA Mesh Relay", true, 1, 2, 1], ["alanpi", "SIERRA Dorrington MeshCore Gateway", false, 0, 1, 0]]);
-  assert.deepEqual(groups[0].repeaters.map((r) => r.name), ["SIERRA Mission Outpost", "SIERRA Eagle HQ"]);
-});

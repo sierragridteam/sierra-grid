@@ -24,7 +24,6 @@
 import { regionTimeZone } from "./time.ts";
 import { linkLook, linkStrength } from "./mesh-fleet.ts";
 import { nameText } from "./mesh-messages.ts";
-import { dayAndMinute } from "./mesh-packets.ts";
 
 const ms = (value: unknown) => (typeof value === "string" && value ? Date.parse(value) : NaN);
 const plural = (n: number, one: string, many = one + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -210,82 +209,9 @@ export function heardFromView(answer: HeardFrom, places: Placed): GatewayHears[]
     return { id: r.radio.id.toLowerCase(), name: gatewayName(r.radio.name), at, where: why, packets: r.packets, copies: r.copies, nodes: named, prefixes: prefixes.sort((a, b) => b.packets - a.packets), fromSender, truncated: r.truncated };
   });
 }
-/** Over the page when the record cannot carry a "none": no listed gateway is reporting. */
-export const NONE_REPORTING = "No gateway radio is reporting now: what they hear is not known.";
 
 // ---- One gateway's page ---------------------------------------------------------
 
-/**
- * A gateway as the list of gateways shows it: what it hears in a line, or why
- * nothing is said. `heard`: it is in the answer. `nothing`: it is reporting
- * and recorded nothing nameable in these hours. `silent`: it has not reported
- * what it hears, so that is unknown. `unknown`: nothing can be said yet, or at
- * all (a read is under way, failed, or the record is not current).
- */
-export type GatewayChoice = { key: string; name: string; line: string; kind: "heard" | "nothing" | "silent" | "unknown" };
-/** A gateway radio a monitor reads: the Mesh page's own list of gateways (`mesh-monitors.ts`). */
-export type Monitored = { key: string; name: string };
-/** What the gateways' record says of each radio, and whether it could be read. */
-export type Listed = { state: "loading" | "failed" | "ready"; receivers: { id: string; name: string; lastHeardHour?: string | null }[];
-  /** Ids of the radios reporting now; `undefined` when the record is not current, so nobody is said to be or not to be. */
-  reportingIds?: string[] };
-/**
- * Every gateway the explorer names anywhere: those in the answer, then those
- * the Mesh page lists from the monitors' readings, then those the gateways'
- * record lists. One that is not in the answer is never "hears nobody": it
- * recorded nothing, or it has not reported what it hears and that is unknown.
- * `heard` is `undefined` until the answer is read: then only names are given.
- */
-export function gatewayChoices(heard: GatewayHears[] | undefined, monitored: Monitored[], listed: Listed): GatewayChoice[] {
-  const out = new Map<string, GatewayChoice>();
-  for (const g of heard ?? []) out.set(nodeKey(g.id), { key: nodeKey(g.id), name: g.name, kind: "heard",
-    line: `${plural(g.nodes.length, "repeater")}${g.prefixes.length ? ` · ${plural(g.prefixes.length, "unnamed prefix", "unnamed prefixes")}` : ""}` });
-  const on = listed.reportingIds && new Set(listed.reportingIds.map((id) => nodeKey(id)));
-  const record = new Map(listed.receivers.map((r) => [nodeKey(r.id), r]));
-  const absent = (key: string, name: string): GatewayChoice => {
-    if (!heard || listed.state === "loading") return { key, name, kind: "unknown", line: "" };
-    if (listed.state === "failed") return { key, name, kind: "unknown", line: "Not known: the gateways' record could not be read" };
-    if (!on) return { key, name, kind: "unknown", line: "Not known: the gateways' record is not current" };
-    if (on.has(key)) return { key, name, kind: "nothing", line: "Reporting; nothing recorded in these hours" };
-    const last = ms(record.get(key)?.lastHeardHour ?? "");
-    return { key, name, kind: "silent", line: Number.isFinite(last) ? `Not reporting since ${dayAndMinute(last)}` : "Not in the gateways' record" };
-  };
-  for (const m of monitored) { const key = nodeKey(m.key); if (!out.has(key)) out.set(key, absent(key, gatewayName(m.name))); }
-  for (const r of listed.receivers) { const key = nodeKey(r.id); if (!out.has(key)) out.set(key, absent(key, gatewayName(r.name))); }
-  return [...out.values()];
-}
-/** The page for one gateway: its record, or the plain statement of why there is none to show. `undefined` when the key is no gateway the explorer names. */
-export type GatewayPage = { key: string; name: string; title: string; hears?: GatewayHears; statement?: { title: string; text: string } };
-export function gatewayPage(key: string, heard: GatewayHears[], choices: GatewayChoice[]): GatewayPage | undefined {
-  const hears = heard.find((g) => nodeKey(g.id) === key), choice = choices.find((c) => c.key === key);
-  if (hears) return { key, name: hears.name, title: `What ${hears.name} hears`, hears };
-  if (!choice) return undefined;
-  const title = `What ${choice.name} hears`;
-  if (!choice.line) return { key, name: choice.name, title };
-  // A gateway that reported nothing nameable is a finding; every other absence is unknown, said by name.
-  return { key, name: choice.name, title, statement: choice.kind === "nothing" ? { title: "Nothing recorded in these hours", text: `${choice.name} is reporting.` }
-    : { title: "Not known", text: choice.kind === "silent" ? `${choice.name}: ${choice.line[0].toLowerCase()}${choice.line.slice(1)}.` : `${choice.line.replace(/^Not known: t/, "T")}.` } };
-}
-/** Before a gateway's name is known, and for a key that may be no gateway: nobody is called "this gateway". */
-export const GATEWAY_TITLE = "What a gateway hears";
-/** A key that is in no list that was read, when another list could not be read to say whether it is a gateway. */
-export const NOT_IDENTIFIED = { title: "Not known", text: "Not every list of gateways could be read, so whether this radio is one is not known." };
-/**
- * Under an empty list of gateways. "None is listed" is said only when the
- * answer, the gateways' record and the monitors' list were all read; a read
- * under way says nothing ("") and a failed one says so.
- */
-export function noGatewaysText(reads: { record: "loading" | "failed" | "ready"; monitors: "loading" | "failed" | "partial" | "read"; current: boolean }): string {
-  if (reads.record === "loading" || reads.monitors === "loading") return "";
-  const failed = [reads.record === "failed" ? "the gateways' record" : "", reads.monitors === "failed" || reads.monitors === "partial" ? "the list of radios" : ""].filter(Boolean);
-  if (failed.length) return `No gateway in the answer; ${failed.join(" and ")} could not be read${reads.monitors === "partial" && failed.length === 1 ? " to its end" : ""}.`;
-  if (!reads.current) return "No gateway in the answer. Nothing is concluded.";
-  return "No gateway is in the answer or listed.";
-}
-/** More gateways than this and the switch is a link to the list, not a row of buttons. */
-export const SWITCH_MAX = 5;
-/** One sentence under the title; everything else is in `ABOUT_DATA`. */
-export const GATEWAY_LEAD = "Repeaters this gateway received directly. Heard, not reached.";
 /** Over the list of gateways. */
 export const ABOUT = "Choose a gateway to see the repeaters it receives directly.";
 /** Everything longer than a label, said once and kept folded on the page. */
@@ -297,15 +223,6 @@ export const ABOUT_DATA: string[] = [
 ];
 /** How many prefixes show before the rest fold away. */
 export const PREFIXES_SHOWN = 4;
-/** Under the map: how much of what this gateway heard could be drawn, and why not the rest. */
-export function drawnText(g: GatewayHears, places: Placed): string {
-  const drawn = g.at ? g.nodes.filter((n) => n.at).length : 0;
-  if (places.read === "failed") return "Positions could not be read: nothing is drawn.";
-  const cut = places.read === "partial" ? " Positions were not read to the end." : "";
-  // That the gateway is not on the map is its chip ("Not on the map"); only what is new is said here.
-  if (!g.at) return cut.trim();
-  return `${drawn} of ${plural(g.nodes.length, "named repeater")} drawn.${cut}`;
-}
 
 // ---- Which gateways hear a node (shown in the node's own report) -------------------
 
@@ -347,8 +264,6 @@ export function reachOfView(answer: ReachOf): ReachView {
   if (answer.advertsCapped) lines.push(capped);
   return { id, name, title, lines, gateways };
 }
-/** Under the block in a node's report: the direction, once. */
-export const HEARD_BY_NOTE = "Heard, not reached.";
 
 // ---- The map -----------------------------------------------------------------
 
