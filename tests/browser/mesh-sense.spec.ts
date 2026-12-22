@@ -170,7 +170,7 @@ test("the node table keeps the nodes beyond when a refresh of the links fails", 
   await expect(beyond.first()).toBeVisible({ timeout: 30000 });
   const before = await beyond.count();
   fail = true;
-  await page.clock.runFor(61_000);
+  await page.clock.fastForward(61_000);
   await expect.poll(() => failed, { timeout: 15000 }).toBeGreaterThan(0);
   await page.waitForTimeout(1500);
   await expect(beyond).toHaveCount(before);
@@ -186,7 +186,7 @@ test("a gateway page left open for hours draws no recorded hour as not listening
   await page.goto(`/mesh/node/?node=${gateway}`);
   await expect(page.locator("#week .ds-heatmap")).toBeVisible({ timeout: 30000 });
   await page.clock.setSystemTime(new Date());
-  await page.clock.runFor(601_000);
+  await page.clock.fastForward(601_000);
   await expect.poll(() => new Set(windows).size, { timeout: 20000 }).toBeGreaterThan(1);
   const to = Math.floor(Date.now() / 3_600_000) * 3_600_000, iso = (t: number) => new Date(t).toISOString();
   const week = await (await fetch(`https://data.sierragridteam.org/api/v1/mesh/delivery?bucket=HOUR&from=${iso(to - 12 * 3_600_000)}&to=${iso(to)}`)).json();

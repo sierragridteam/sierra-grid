@@ -181,8 +181,8 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@sierragridteam/design-system':
-        specifier: ^0.10.0
-        version: 0.10.0(@types/node@26.6.6)(astro@7.4.7(@types/node@26.6.6)(yaml@2.9.1))(chart.js@4.6.1)(maplibre-gl@6.17.0)
+        specifier: ^0.10.1
+        version: 0.10.1(@types/node@26.6.6)(astro@7.4.7(@types/node@26.6.6)(yaml@2.9.1))(chart.js@4.6.1)(maplibre-gl@6.17.0)
       '@sierragridteam/sdk':
         specifier: ^0.15.0
         version: 0.15.0
@@ -967,8 +967,8 @@ packages:
   '@shikijs/vscode-textmate@10.1.0':
     resolution: {integrity: sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ==}
 
-  '@sierragridteam/design-system@0.10.0':
-    resolution: {integrity: sha512-1Gmxn0xJBs8IQeYoO6Ch0tmWq8rbYFI06qzLJdhVMZXIEPHU/YzVWC3TqilzfnE8A50Z1zsu2t2GIzx/ucxKuA==}
+  '@sierragridteam/design-system@0.10.1':
+    resolution: {integrity: sha512-z4xR7v+xo4xfnBwk+8Up3cpSv5awOjh1nxl5assnCMCQcOJJ0XbitbbGacr/xOH2IWQeHhbGegrw28giwpvAXQ==}
     peerDependencies:
       astro: ^7.4.7
       chart.js: ^4.6.1
@@ -2786,7 +2786,7 @@ snapshots:
 
   '@shikijs/vscode-textmate@10.1.0': {}
 
-  '@sierragridteam/design-system@0.10.0(@types/node@26.6.6)(astro@7.4.7(@types/node@26.6.6)(yaml@2.9.1))(chart.js@4.6.1)(maplibre-gl@6.17.0)':
+  '@sierragridteam/design-system@0.10.1(@types/node@26.6.6)(astro@7.4.7(@types/node@26.6.6)(yaml@2.9.1))(chart.js@4.6.1)(maplibre-gl@6.17.0)':
     dependencies:
       '@lit-labs/ssr': 4.1.0(@types/node@26.6.6)
       '@types/geojson': 7946.0.16
