@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ABOUT, ABOUT_DATA, CAVEAT, PACKET_KINDS, TITLE_MAX, gatewayRows, hopWords, hopsText, isPacketHash, kindWords, linkRows, listCount, listEmpty, listEnd, mostHopsText, packetClock, packetDay,
-  packetFacts, packetFailure, lastHopsDiffer, named, packetKey, packetReach, periodList, packetTitle, pathSteps, reporting, signalShort, signalText, STREAM_STALE_MS,
+  packetFacts, packetFailure, lastHopsDiffer, named, packetKey, packetReach, periodList, reportingAsRead, packetTitle, pathSteps, reporting, signalShort, signalText, STREAM_STALE_MS,
 } from "../src/lib/mesh-packets.ts";
 
 const now = Date.parse("2026-12-10T20:35:00Z");
@@ -289,8 +289,20 @@ test("a period's list says none only where every hour of it was listened to and 
     assert.equal(r.lead, ""); assert.doesNotMatch(r.empty.text, /None were recorded in this period/);
   }
   assert.equal(s({ to: to + H, hours: [{ at: from, heard: true, off: false }, { at: to, heard: false, off: true }] }).empty.text, "None were recorded in the hours a gateway was listening.");
+  // A period that starts inside an hour is about that hour too.
+  const half = { from: from + H / 2, to: to + H / 2, answeredFrom: new Date(from + H / 2).toISOString() };
+  assert.equal(s({ ...half, hours: [{ at: from, heard: true, off: false }, { at: to, heard: false, off: true }] }).empty.text, "None were recorded in the hours a gateway was listening.");
+  assert.equal(s({ ...half, hours: [{ at: to, heard: true, off: false }] }).lead, "");
   // A count is of the period, never of everything since.
   assert.deepEqual([s({ count: 151 }).lead, s({ count: 151 }).line], ["151 packets", ""]);
   assert.deepEqual([s({ count: 500, more: true }).lead, s({ count: 500, more: true }).line], ["More than 500 packets", "The 500 newest of this period"]);
   assert.equal(s({ failed: true }).lead, "");
+});
+
+test("our own read growing old is not the stream stopping", () => {
+  const value = delivery().value, readAt = now;
+  assert.equal(reportingAsRead(value, readAt, now + 19 * 60_000).state, "current");
+  const old = reportingAsRead(value, readAt, now + 25 * 60_000);
+  assert.deepEqual([old.state, old.warning], ["unknown", ""]);
+  assert.equal(reportingAsRead(value, now + 60 * 60_000, now + 61 * 60_000).state, "behind");
 });

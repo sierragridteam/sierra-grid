@@ -153,6 +153,15 @@ export function reporting(read: Read<Delivery>, now: number): Reporting {
     line: radios.length ? `${plural(radios.length, "gateway radio")} reporting: ${names}.` : "A record arrived, but no radio has a whole hour on record yet.", warning: "" };
 }
 
+/**
+ * The same on a page that stays open and reads this now and then. Whether the
+ * stream had stopped is judged when it was read: our own read growing old is
+ * not the stream stopping. Once the read is too old to speak of now, it is
+ * unknown.
+ */
+export const reportingAsRead = (value: Delivery, readAt: number, now: number): Reporting =>
+  now - readAt > STREAM_STALE_MS ? reporting({ state: "failed" }, now) : reporting({ state: "ready", value }, readAt);
+
 // ---- The list --------------------------------------------------------------
 
 /** One packet in the list is its hash and when it was first heard: a hash heard again later is another packet. */
@@ -234,7 +243,7 @@ export function periodList(s: PeriodState): { lead: string; line: string; empty:
   const unknown = (text: string) => ({ lead: "", line: since, empty: { title: `No ${what} listed`, text } });
   if (s.weekState === "loading") return unknown("Checking whether a gateway was listening…");
   if (s.weekState === "failed" || !s.hours) return unknown("Whether a gateway was listening could not be read: not “none sent”.");
-  const inside = s.hours.filter((h) => h.at >= s.from && h.at < s.to), whole = inside.length >= Math.ceil((s.to - s.from) / HOUR);
+  const inside = s.hours.filter((h) => h.at + HOUR > s.from && h.at < s.to), whole = inside.length >= Math.ceil(s.to / HOUR) - Math.floor(s.from / HOUR);
   if (whole && inside.every((h) => h.off)) return { lead: "No gateway was listening", line: "", empty: { title: "Not listening", text: "No gateway radio has a record of these hours, so what was sent is not known." } };
   if (!whole || cut) return unknown("Whether a gateway was listening for all of this period is not known.");
   if (!inside.every((h) => h.heard)) return unknown("None were recorded in the hours a gateway was listening.");

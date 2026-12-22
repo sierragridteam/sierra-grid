@@ -72,9 +72,10 @@ export const linkedToday = (lastSeen: number, now: number) => now - lastSeen <= 
  * every node would drift into "silent" because the reads stopped.
  */
 export const LAYERS_STALE_MS = 3 * 60_000;
-export function layerClock(readAt: number, now: number): { now: number; stale: boolean } {
-  const stale = readAt > 0 && now - readAt > LAYERS_STALE_MS;
-  return { now: stale ? readAt : now, stale };
+export function layerClock(readAt: number, now: number, failing: boolean): { now: number; stale: boolean } {
+  const old = readAt > 0 && now - readAt > LAYERS_STALE_MS;
+  // A tab that slept is old without a read having failed: time waits for the read, and nothing is said.
+  return { now: old ? readAt : now, stale: old && failing };
 }
 
 export type Severity = "alarm" | "warn";

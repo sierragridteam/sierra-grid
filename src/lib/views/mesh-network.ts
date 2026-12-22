@@ -24,7 +24,7 @@ import {
 } from "../mesh-fleet";
 import { regionTimeZone } from "../time";
 import { nodeKey } from "../mesh-reach";
-import { packetKey, reporting, type Delivery, type Packet } from "../mesh-packets";
+import { packetKey, reporting, reportingAsRead, type Delivery, type Packet } from "../mesh-packets";
 import { nameText } from "../mesh-messages";
 import { against, countedHours, gatewayRhythm, joinHours, meshTitle, type HourlyDelivery, type Rhythm } from "../mesh-rhythm";
 import { packetItem } from "../mesh-parts";
@@ -50,7 +50,7 @@ type State = {
   readAt: number; stale: boolean; sourceStale: boolean;
   delivery: HourlyDelivery & Delivery | null; deliveryFailed: boolean;
   /** Where the hours asked for start: an hour before it was not asked about, so it is not drawn. */
-  deliveryFrom: number;
+  deliveryFrom: number; deliveryAt: number;
   /** The newest packets, newest first. */
   arriving: Packet[]; arrivingState: "loading" | "ready" | "failed"; arrivingAt: number;
   pattern: Pattern; narrow: boolean; now: number;
@@ -60,14 +60,15 @@ export async function mountNetwork(ctx: Context) {
   const { client, state, $, signal } = ctx;
   const href = (key: string) => nodeUrl(state, key), nodes = viewFor("node").path;
   const phone = matchMedia("(max-width: 700px)");
-  const store = createStore<State>({ nodes: [], links: [], generatedAt: 0, error: "", archives: new Map(), archivesLoading: true, archivesFailed: new Set(), readAt: 0, stale: false, sourceStale: false, delivery: null, deliveryFailed: false, deliveryFrom: 0, arriving: [], arrivingState: "loading", arrivingAt: 0, pattern: "activity", narrow: phone.matches, now: Date.now() });
+  const store = createStore<State>({ nodes: [], links: [], generatedAt: 0, error: "", archives: new Map(), archivesLoading: true, archivesFailed: new Set(), readAt: 0, stale: false, sourceStale: false, delivery: null, deliveryFailed: false, deliveryFrom: 0, deliveryAt: 0, arriving: [], arrivingState: "loading", arrivingAt: 0, pattern: "activity", narrow: phone.matches, now: Date.now() });
   phone.addEventListener("change", () => store.set({ narrow: phone.matches }), { signal });
 
-  const tick = () => { const c = layerClock(store.get().readAt, Date.now()); store.set(c); };
-  let askedWeek = false;
+  const tick = () => { const c = layerClock(store.get().readAt, Date.now(), failing); store.set(c); };
+  let askedWeek = false, failing = false;
   async function loadLayers() {
     const [nodeLayer, linkLayer] = await Promise.allSettled([data(client.getMapLayer(state.place, "mesh_node")), data(client.getMapLayer(state.place, "mesh_link"))]);
     if (signal.aborted) return;
+    failing = nodeLayer.status === "rejected";
     if (nodeLayer.status === "rejected") { if (!store.get().nodes.length) store.set({ error: "Mesh nodes could not load." }); return; }
     const { nodes, links } = readLayers(nodeLayer.value, linkLayer.status === "fulfilled" ? linkLayer.value : null);
     store.set({ nodes, links, generatedAt: ms(nodeLayer.value.metadata.generatedAt), readAt: Date.now(), stale: false, sourceStale: nodeLayer.value.metadata.sourceStatus !== "OK", error: linkLayer.status === "rejected" ? "Connections could not load; nodes are shown." : "", now: Date.now() });
@@ -87,7 +88,7 @@ export async function mountNetwork(ctx: Context) {
     const to = Math.floor(Date.now() / HOUR) * HOUR;
     try {
       const d = await data(client.getMeshDelivery({ bucket: "HOUR", from: new Date(to - DAYS * 24 * HOUR).toISOString(), to: new Date(to).toISOString() }, { signal }));
-      if (!signal.aborted) store.set({ delivery: d as unknown as HourlyDelivery & Delivery, deliveryFailed: false, deliveryFrom: to - DAYS * 24 * HOUR });
+      if (!signal.aborted) store.set({ delivery: d as unknown as HourlyDelivery & Delivery, deliveryFailed: false, deliveryFrom: to - DAYS * 24 * HOUR, deliveryAt: Date.now() });
     } catch { if (!signal.aborted && !store.get().delivery) store.set({ deliveryFailed: true }); }
   }
   async function loadArriving() {
@@ -105,7 +106,7 @@ export async function mountNetwork(ctx: Context) {
     const beyond = new Set(touching.flatMap((l) => [l.a, l.b]).filter((k) => !keys.has(k)));
     const live = regional.filter((n) => { const t = lastActive(n, s.now); return t !== undefined && s.now - t <= HOUR; });
     const lastRelay = Math.max(...regional.map((n) => n.lastRelayedAt ?? -Infinity).filter((t) => t <= s.now));
-    const rep = reporting(s.delivery ? { state: "ready", value: s.delivery } : s.deliveryFailed ? { state: "failed" } : { state: "loading" }, Date.now());
+    const rep = s.delivery ? reportingAsRead(s.delivery, s.deliveryAt, Date.now()) : reporting({ state: s.deliveryFailed ? "failed" : "loading" }, Date.now());
     const gateways = s.delivery?.receivers ?? [];
     const through = ms(s.delivery?.stream.rolledUpThrough);
     const counted = countedHours(through, DAYS).filter((t) => t >= s.deliveryFrom), buckets = counted.length ? counted : hourBuckets(s.now, DAYS);
@@ -211,6 +212,8 @@ export async function mountNetwork(ctx: Context) {
     setInterval(() => { if (!document.hidden) void loadArriving(); }, ARRIVING_MS),
     setInterval(() => void loadDelivery(), 10 * REFRESH_MS),
   ];
+  // Back from another tab: read at once, not at the next turn of a timer.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { void loadLayers(); void loadArriving(); void loadDelivery(); } }, { signal });
   signal.addEventListener("abort", () => timers.forEach(clearInterval));
 }
 const short = (name: string) => nameText(name).replace(/^SIERRA /i, "");

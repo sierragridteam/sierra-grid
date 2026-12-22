@@ -160,3 +160,37 @@ test("a radio that could not be read is not said to be off the record", async ({
   await expect(page.locator("#content")).toContainText("This radio could not be read", { timeout: 60000 });
   await expect(page.locator("#content")).not.toContainText("not on record");
 });
+
+test("the node table keeps the nodes beyond when a refresh of the links fails", async ({ page }) => {
+  await page.clock.install();
+  let fail = false, failed = 0;
+  await page.route((url) => url.pathname.endsWith("/mesh_link.geojson"), (route) => { if (!fail) return route.continue(); failed++; return route.fulfill({ status: 500, json: { code: 13, message: "no" } }); });
+  await page.goto("/mesh/node/");
+  const beyond = page.locator("#beyond tbody tr");
+  await expect(beyond.first()).toBeVisible({ timeout: 30000 });
+  const before = await beyond.count();
+  fail = true;
+  await page.clock.runFor(61_000);
+  await expect.poll(() => failed, { timeout: 15000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1500);
+  await expect(beyond).toHaveCount(before);
+  await expect(page.locator(".page-header")).not.toContainText("0 beyond");
+});
+
+test("a gateway page left open for hours draws no recorded hour as not listening", async ({ page }) => {
+  await page.clock.install({ time: new Date(Date.now() - 6 * 3_600_000) });
+  const windows: string[] = [];
+  await page.route((url) => url.pathname.endsWith("/mesh/delivery"), (route) => { windows.push(new URL(route.request().url()).searchParams.get("to") ?? ""); return route.continue(); });
+  const d = await (await fetch("https://data.sierragridteam.org/api/v1/mesh/delivery?bucket=WINDOW")).json();
+  const gateway = [...d.receivers].sort((a: any, b: any) => Date.parse(b.lastHeardHour) - Date.parse(a.lastHeardHour))[0].id.replace("meshcore:", "");
+  await page.goto(`/mesh/node/?node=${gateway}`);
+  await expect(page.locator("#week .ds-heatmap")).toBeVisible({ timeout: 30000 });
+  await page.clock.setSystemTime(new Date());
+  await page.clock.runFor(601_000);
+  await expect.poll(() => new Set(windows).size, { timeout: 20000 }).toBeGreaterThan(1);
+  const to = Math.floor(Date.now() / 3_600_000) * 3_600_000, iso = (t: number) => new Date(t).toISOString();
+  const week = await (await fetch(`https://data.sierragridteam.org/api/v1/mesh/delivery?bucket=HOUR&from=${iso(to - 12 * 3_600_000)}&to=${iso(to)}`)).json();
+  const heard = week.receivers.find((r: any) => r.id.endsWith(gateway)).buckets.filter((b: any) => b.hoursCounted > 0 && Date.parse(b.start) < Date.parse(week.stream.rolledUpThrough)).map((b: any) => iso(Date.parse(b.start)));
+  expect(heard.length).toBeGreaterThan(0);
+  for (const start of heard) await expect(page.locator(`#week a.ds-heatmap__cell[href*="from=${encodeURIComponent(start)}"]`)).not.toHaveClass(/is-off/, { timeout: 15000 });
+});

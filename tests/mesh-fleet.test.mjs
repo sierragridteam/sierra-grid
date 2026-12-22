@@ -101,7 +101,8 @@ test("a battery that was low when its readings stopped is still said, with its a
 });
 
 test("once refreshes fail, time stops at the last read: a node does not fall silent because the page stopped reading", () => {
-  assert.deepEqual(layerClock(now, now + 60_000), { now: now + 60_000, stale: false });
-  assert.deepEqual(layerClock(now, now + LAYERS_STALE_MS + 1), { now, stale: true });
-  assert.deepEqual(layerClock(0, now), { now, stale: false }, "nothing read yet is not stale");
+  assert.deepEqual(layerClock(now, now + 60_000, true), { now: now + 60_000, stale: false });
+  assert.deepEqual(layerClock(now, now + LAYERS_STALE_MS + 1, true), { now, stale: true });
+  assert.deepEqual(layerClock(now, now + LAYERS_STALE_MS + 1, false), { now, stale: false }, "a tab that slept has not failed to read");
+  assert.deepEqual(layerClock(0, now, true), { now, stale: false }, "nothing read yet is not stale");
 });

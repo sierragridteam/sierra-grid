@@ -13,12 +13,12 @@ import { viewFor } from "../../config/views";
 import { nodeUrl, packetsUrl, recordUrl } from "../state";
 import { reportProfile } from "../report-profile";
 import type { Report } from "../event-model";
-import { attention, heatmapRows, ageText, lastActive, linkStrength, strengthTone, type MeshNode } from "../mesh-fleet";
+import { attention, heatmapRows, ageText, lastActive, LAYERS_STALE_MS, linkStrength, strengthTone, type MeshNode } from "../mesh-fleet";
 import { telemetryMetrics, telemetrySeries, type TelemetryMetric } from "../mesh-telemetry";
 import { neighbourFeatures, neighbours, type NodeLinks } from "../mesh-neighbours";
 import { answerWords, heardFromView, mapFeatures, nodeKey, placeIndex, reachOfView, readWithRetry, windowText, PREFIXES_SHOWN, type Answer, type HeardFrom, type ReachOf } from "../mesh-reach";
 import { against, countedHours, gatewayRhythm, type HourlyDelivery, type Rhythm } from "../mesh-rhythm";
-import { reporting, type Delivery, type Packet } from "../mesh-packets";
+import { reporting, reportingAsRead, type Delivery, type Packet } from "../mesh-packets";
 import { nameText } from "../mesh-messages";
 import { packetItem, weekHeat } from "../mesh-parts";
 import { pageHero } from "../hero";
@@ -37,6 +37,8 @@ type Got<T> = { state: "loading" } | { state: "failed"; missing?: boolean } | { 
 type Page = {
   report: Got<Report>; archive: Got<V1MeshTelemetryArchive>; links: Got<NodeLinks>; delivery: Got<HourlyDelivery & Delivery>;
   hears: Answer<HeardFrom>; heardBy: Answer<ReachOf>; packets: Got<Packet[]>; days: 1 | 7; narrow: boolean; now: number;
+  /** Refreshes have failed for a while: what was read is no longer about now. */
+  old: boolean;
 };
 
 export async function mount(ctx: Context) {
@@ -46,20 +48,22 @@ export async function mount(ctx: Context) {
   defineSparkline(); defineSelect();
   const id = `meshcore:${key}`;
   const phone = matchMedia("(max-width: 700px)");
-  const store = createStore<Page>({ report: { state: "loading" }, archive: { state: "loading" }, links: { state: "loading" }, delivery: { state: "loading" }, hears: { state: "loading" }, heardBy: { state: "loading" }, packets: { state: "loading" }, days: 7, narrow: phone.matches, now: Date.now() });
+  const store = createStore<Page>({ report: { state: "loading" }, archive: { state: "loading" }, links: { state: "loading" }, delivery: { state: "loading" }, hears: { state: "loading" }, heardBy: { state: "loading" }, packets: { state: "loading" }, days: 7, narrow: phone.matches, now: Date.now(), old: false });
   phone.addEventListener("change", () => store.set({ narrow: phone.matches }), { signal });
   const read = <K extends "report" | "archive" | "links" | "delivery" | "packets">(name: K, get: () => Promise<unknown>) =>
     get().then((value) => { if (!signal.aborted) store.set({ [name]: { state: "ready", value }, now: Date.now() } as unknown as Partial<Page>); },
       (error) => { if (!signal.aborted) store.set({ [name]: { state: "failed", missing: Number((error as { status?: unknown } | null)?.status) === 404 } } as unknown as Partial<Page>); });
   const sleep = (ms: number) => new Promise<void>((done) => { const timer = setTimeout(done, ms); signal.addEventListener("abort", () => { clearTimeout(timer); done(); }, { once: true }); });
   const waited = <T,>(name: "hears" | "heardBy", get: () => Promise<T>) => readWithRetry(get, { sleep, aborted: () => signal.aborted, onWait: (waiting) => { if (!signal.aborted) store.set({ [name]: { state: "loading", waiting } } as Partial<Page>); } });
-  const hoursEnd = Math.floor(Date.now() / HOUR) * HOUR, whole = Array.from({ length: DAYS * 24 }, (_, i) => hoursEnd - (DAYS * 24 - i) * HOUR);
+  /** The seven days asked for: an hour outside them was not asked about, so it is never drawn. Moved on by each read of the hourly record. */
+  const weekOf = (t: number) => { const end = Math.floor(t / HOUR) * HOUR; return Array.from({ length: DAYS * 24 }, (_, i) => end - (DAYS * 24 - i) * HOUR); };
+  let whole = weekOf(Date.now()), deliveryAt = Date.now();
 
   /** What the reads say of this radio, in one place. */
   function derived(s: Page) {
     const report = s.report.state === "ready" ? s.report.value : undefined, m = report?.mesh as Record<string, any> | undefined;
     const receiver = s.delivery.state === "ready" ? s.delivery.value.receivers.find((r) => nodeKey(r.id) === key) : undefined;
-    const rep = reporting(s.delivery.state === "ready" ? { state: "ready", value: s.delivery.value } : s.delivery, s.now);
+    const rep = s.delivery.state === "ready" ? reportingAsRead(s.delivery.value, deliveryAt, Date.now()) : reporting(s.delivery, s.now);
     // A companion is what a gateway is; until the record says whether this one listens, its silence is not judged.
     const unsure = !receiver && s.delivery.state !== "ready" && /companion/i.test(m?.nodeType ?? "");
     const listening = rep.radios.some((r) => nodeKey(r.id) === key);
@@ -77,7 +81,7 @@ export async function mount(ctx: Context) {
     let rhythm: Rhythm | undefined, hours = whole;
     if (receiver && s.delivery.state === "ready") {
       const through = Date.parse(s.delivery.value.stream.rolledUpThrough ?? "");
-      hours = countedHours(through).filter((t) => t >= whole[0]);
+      hours = countedHours(through).filter((t) => t >= whole[0] && t <= whole.at(-1)!);
       rhythm = gatewayRhythm(receiver, hours, through);
     }
     else if (archive) {
@@ -105,6 +109,7 @@ export async function mount(ctx: Context) {
     const gateway = !!d.receiver, last = d.receiver?.lastHeardHour ? Date.parse(d.receiver.lastHeardHour) : NaN;
     const state_ = gateway
       ? d.rep.state !== "current" ? { label: "Not known", tone: "muted" as const } : d.listening ? { label: "Listening", tone: "ok" as const } : { label: "Not listening", tone: "alarm" as const }
+      : s.old ? { label: "Not known", tone: "muted" as const }
       : d.unsure ? { label: s.delivery.state === "loading" ? "Reading" : "Not known", tone: "muted" as const }
       : d.active === undefined ? { label: s.report.state === "loading" ? "Reading" : s.report.state === "failed" ? "Not known" : "Not heard", tone: "muted" as const } : s.now - d.active <= HOUR ? { label: "Active", tone: "ok" as const } : s.now - d.active <= 12 * HOUR ? { label: "Heard today", tone: "ok" as const } : { label: "Quiet", tone: "elevated" as const };
     const battery = d.archive ? telemetrySeries(d.archive, "batteryVolts") : undefined;
@@ -171,7 +176,7 @@ export async function mount(ctx: Context) {
     if (s.packets.state !== "ready") return words(s.packets, "Recent packets");
     // The service cannot be asked for one gateway's packets, so a gateway's list is only drawn while it is the one listening.
     const alone = gateway && s.delivery.state === "ready" && derived(s).rep.radios.length === 1 && derived(s).listening;
-    if (gateway && !alone) return html`<p class="meta">${derived(s).listening ? "Several gateways are listening; the packet list covers all of them." : "Not listening now."}</p>`;
+    if (gateway && !alone) return html`<p class="meta">${derived(s).listening ? "Several gateways are listening; the packet list covers all of them." : derived(s).rep.state === "current" ? "Not listening now." : "Whether it is listening now is not known."}</p>`;
     const mine = gateway ? s.packets.value : s.packets.value.filter((p) => p.sender && nodeKey(p.sender.id) === key);
     if (!mine.length) return html`<p class="meta">${gateway ? "No packets listed." : "None among the latest announcements read."}</p>`;
     return html`<div class="feed">${mine.slice(0, 6).map((p) => packetItem(p, state))}</div>`;
@@ -229,11 +234,16 @@ export async function mount(ctx: Context) {
   ctx.root.addEventListener("grid:trail", paintTitle, { signal });
 
   // ---- Reads: the page is up at once and each fills in ----
-  const from = new Date(whole[0]).toISOString(), to = new Date(hoursEnd).toISOString();
+  const from = new Date(whole[0]).toISOString();
+  const readDelivery = async () => {
+    const week = weekOf(Date.now()), d = await data(client.getMeshDelivery({ bucket: "HOUR", from: new Date(week[0]).toISOString(), to: new Date(week.at(-1)! + HOUR).toISOString() }, { signal }));
+    whole = week; deliveryAt = Date.now();
+    return d;
+  };
   void read("report", () => data(client.getEvent(id)));
   void read("archive", () => data(client.getMeshTelemetry({ node: key, from, to: new Date().toISOString() })));
   void read("links", () => data(client.listMeshLinks({ node: key } as Parameters<typeof client.listMeshLinks>[0])));
-  void read("delivery", () => data(client.getMeshDelivery({ bucket: "HOUR", from, to }, { signal }))).then(() => {
+  void read("delivery", readDelivery).then(() => {
     const gateway = !!derived(store.get()).receiver;
     void read("packets", () => data(client.listMeshPackets({ limit: gateway ? 100 : 500, from: new Date(Date.now() - DAYS * 24 * HOUR).toISOString(), ...(gateway ? {} : { kind: "ADVERT" as const }) }, { signal })).then((r) => r.packets));
     if (!gateway) return askHeardBy();
@@ -245,7 +255,10 @@ export async function mount(ctx: Context) {
     }, () => {});
   });
   // Kept up while it is open: "Active" and "Listening" are about now. A refresh that fails keeps what was read, with its time.
-  const again = (name: "report" | "delivery", get: () => Promise<unknown>) => { if (!document.hidden) void get().then((value) => { if (!signal.aborted) store.set({ [name]: { state: "ready", value }, ...(name === "report" ? { now: Date.now() } : {}) } as unknown as Partial<Page>); }, () => {}); };
-  const timers = [setInterval(() => again("report", () => data(client.getEvent(id))), 60_000), setInterval(() => again("delivery", () => data(client.getMeshDelivery({ bucket: "HOUR", from, to }, { signal }))), 600_000)];
+  const again = (name: "report" | "delivery", get: () => Promise<unknown>) => { if (!document.hidden) void get().then((value) => { if (!signal.aborted) store.set({ [name]: { state: "ready", value }, ...(name === "report" ? { now: Date.now(), old: false } : {}) } as unknown as Partial<Page>); },
+    () => { if (!signal.aborted && name === "report") store.set({ old: Date.now() - store.get().now > LAYERS_STALE_MS }); }); };
+  const report = () => again("report", () => data(client.getEvent(id))), delivery = () => again("delivery", readDelivery);
+  const timers = [setInterval(report, 60_000), setInterval(delivery, 600_000)];
+  document.addEventListener("visibilitychange", () => { report(); delivery(); }, { signal });
   signal.addEventListener("abort", () => timers.forEach(clearInterval));
 }
