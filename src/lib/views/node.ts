@@ -36,7 +36,7 @@ const NEIGHBOURS_SHOWN = 8;
 type Got<T> = { state: "loading" } | { state: "failed"; missing?: boolean } | { state: "ready"; value: T };
 type Page = {
   report: Got<Report>; archive: Got<V1MeshTelemetryArchive>; links: Got<NodeLinks>; delivery: Got<HourlyDelivery & Delivery>;
-  hears: Answer<HeardFrom>; heardBy: Answer<ReachOf>; packets: Got<Packet[]>; days: 1 | 7; /** The hour selected in the week: its start. */ hour?: number; narrow: boolean; now: number;
+  hears: Answer<HeardFrom>; heardBy: Answer<ReachOf>; packets: Got<Packet[]>; days: 1 | 7; /** The hour selected in the week: its start (the last one of a joined cell). */ hour?: number; narrow: boolean; now: number;
   /** Refreshes have failed for a while: what was read is no longer about now. */
   old: boolean;
 };

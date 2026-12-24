@@ -31,22 +31,38 @@ export function streamRhythm(activity: { start: string; hours: number; receivers
   return { values: hours.map((h) => at.get(h) ?? null), off: hours.map((h) => !at.has(h) && h < rolledUpThrough) };
 }
 
-/** Join neighbouring hours into spans of `size` (a phone has no room for 168 columns): the mean of what was recorded; off only when every hour was. */
-export function joinHours(rhythm: Rhythm, size: number): Rhythm {
-  const out: Rhythm = { values: [], off: [] };
-  for (let i = 0; i < rhythm.values.length; i += size) {
-    const some = rhythm.values.slice(i, i + size).filter((v): v is number => v !== null);
-    out.values.push(some.length ? some.reduce((a, b) => a + b, 0) / some.length : null);
-    out.off.push(!some.length && rhythm.off.slice(i, i + size).every(Boolean));
-  }
-  return out;
-}
-
 const parts = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, weekday: "short", month: "short", day: "numeric", hour: "2-digit", hourCycle: "h23" });
 const local = (t: number) => {
   const p = Object.fromEntries(parts.formatToParts(t).map((x) => [x.type, x.value]));
   return { day: `${p.weekday}, ${p.month} ${p.day}`, hour: Number(p.hour) % 24 };
 };
+/** Neighbouring hours drawn as one cell: which of `hours`, its start and its end. */
+export type Span = { at: number[]; from: number; to: number };
+/**
+ * Hours joined in blocks of `size` (a phone has no room for 168 columns). The
+ * blocks stand on the day's own hours in Pacific time, so they do not shift as
+ * the week moves on; the first and the last hold only the hours there are.
+ */
+export function spans(hours: number[], size: number): Span[] {
+  const out: (Span & { block: string })[] = [];
+  hours.forEach((t, i) => {
+    const { day, hour } = local(t), block = size === 1 ? String(t) : `${day} ${Math.floor(hour / size)}`, last = out.at(-1);
+    if (last?.block === block) { last.at.push(i); last.to = t + HOUR; }
+    else out.push({ block, at: [i], from: t, to: t + HOUR });
+  });
+  return out;
+}
+/** A rhythm over spans: the mean of what was recorded; off only when every hour was. */
+export function joinHours(rhythm: Rhythm, joined: Span[]): Rhythm {
+  const out: Rhythm = { values: [], off: [] };
+  for (const { at } of joined) {
+    const some = at.map((i) => rhythm.values[i]).filter((v): v is number => v !== null);
+    out.values.push(some.length ? some.reduce((a, b) => a + b, 0) / some.length : null);
+    out.off.push(!some.length && at.every((i) => rhythm.off[i]));
+  }
+  return out;
+}
+
 export type WeekRow = { label: string; hours: (number | undefined)[]; /** Each cell's end. */ ends: (number | undefined)[]; values: (number | null | undefined)[]; off: boolean[] };
 /**
  * The same hours as a week: a row a day, newest first, a column an hour of the
@@ -93,8 +109,10 @@ const dayText = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, wee
 /** "Monday 13:00 to 14:00": the period a cell opened. The record is a week long, so a weekday could name two days: the date is under it. */
 export const periodTitle = (from: number, to: number) => `${weekday.format(from)} ${clock.format(from)} to ${clock.format(to)}`;
 export const periodDay = (from: number) => dayText.format(from);
-/** An hour (or a phone's three) of a strip, as its line reads it: "Tue, Dec 22 14:00 PT", "Tue, Dec 22 12:00 to 15:00 PT". */
-export const cellTime = (from: number, hours = 1) => `${dayText.format(from)} ${clock.format(from)}${hours > 1 ? ` to ${clock.format(from + hours * HOUR)}` : ""} PT`;
+/** An hour (or a phone's three) of a strip, as its line reads it: "Tue, Dec 22 14:00 PT", "Tue, Dec 22 12:00 to 18:00 PT". */
+export const cellTime = (from: number, to: number) => `${dayText.format(from)} ${to - from > HOUR ? hoursText(from, to) : `${clock.format(from)} PT`}`;
+/** "18:00 to 24:00 PT": what a cell covers, which for the newest one is what has been counted so far. */
+export const hoursText = (from: number, to: number) => `${clock.format(from)} to ${clock.format(to).replace(/^00:00$/, "24:00")} PT`;
 
 /** The mesh in a sentence: the Mesh page's title. */
 export function meshTitle(active: number, total: number): string {

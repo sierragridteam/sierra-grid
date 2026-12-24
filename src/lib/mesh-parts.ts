@@ -3,7 +3,7 @@ import { html, nothing } from "@sierragridteam/design-system/lib/template";
 import { feedItem, heatmap, moreLink } from "@sierragridteam/design-system/lib/ui";
 import { packetClock, packetDay, hopsText, mostHopsText, kindWords, type Packet } from "./mesh-packets";
 import { packetMessage, nameText, CUT_NOTE } from "./mesh-messages";
-import { weekGrid, type Rhythm } from "./mesh-rhythm";
+import { hoursText, weekGrid, type Rhythm } from "./mesh-rhythm";
 import { packetsUrl, stateUrl, changeView, type State } from "./state";
 
 /** Three hours to a cell on a phone, where an hour's would be too small to press. */
@@ -24,10 +24,10 @@ export function weekHeat(p: { label: string; hours: number[]; rhythm: Rhythm; un
   return heatmap({
     label: p.label, summary: `${rows.length} days, Pacific time.${p.onSelect ? "" : " A cell opens the packets heard in it."}`,
     columns: Array.from({ length: 24 / size }, (_, c) => ({ label: `${two(c * size)} to ${two((c + 1) * size)} PT`, tick: (c * size) % 6 === 0 ? two(c * size) : undefined })),
-    rows: rows.map((r) => ({ label: r.label, values: r.values, off: r.off, hrefs: r.hours.map((t, i) => (t === undefined ? undefined : packetsUrl(p.state, t, r.ends[i]))) })),
+    rows: rows.map((r) => ({ label: r.label, values: r.values, off: r.off, times: r.hours.map((t, i) => (t === undefined ? undefined : hoursText(t, r.ends[i]!))), hrefs: r.hours.map((t, i) => (t === undefined ? undefined : packetsUrl(p.state, t, r.ends[i]))) })),
     unit: p.unit, decimals: p.decimals ?? 0, color: "glacier", legend: ["quiet", "busy"], offLabel: "not listening", selected,
     readout: p.onSelect && {
-      onSelect: (cell) => p.onSelect!(cell && rows[cell.row].hours[cell.column]),
+      onSelect: (cell) => p.onSelect!(cell && rows[cell.row].ends[cell.column]! - 3_600_000),
       actions: p.packets && from !== undefined && to !== undefined && typeof rows[selected!.row].values[selected!.column] === "number" ? packetsThen(p.state, from, to) : nothing,
     },
   });

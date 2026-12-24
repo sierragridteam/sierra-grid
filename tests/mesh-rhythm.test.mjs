@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { against, countedHours, gatewayRhythm, joinHours, meshTitle, periodTitle, streamRhythm, weekGrid, cellTime } from "../src/lib/mesh-rhythm.ts";
+import { against, countedHours, gatewayRhythm, joinHours, meshTitle, periodTitle, streamRhythm, weekGrid, cellTime, spans } from "../src/lib/mesh-rhythm.ts";
 
 const H = 3_600_000, T0 = Date.parse("2026-12-21T08:00:00Z"); // midnight in Pacific time
 const hours = [0, 1, 2, 3].map((i) => T0 + i * H);
@@ -17,7 +17,7 @@ test("all gateways together: listening when any of them was", () => {
   assert.deepEqual(r, { values: [1, null, null, null], off: [false, true, true, true] });
 });
 test("joined hours are the mean of what was recorded, and off only when every one was", () => {
-  assert.deepEqual(joinHours({ values: [2, null, null, null], off: [false, true, true, true] }, 2), { values: [2, null], off: [false, true] });
+  assert.deepEqual(joinHours({ values: [2, null, null, null], off: [false, true, true, true] }, spans(hours, 2)), { values: [2, null], off: [false, true] });
 });
 test("a week is a row a Pacific day, newest first, blank outside the period", () => {
   const span = Array.from({ length: 30 }, (_, i) => T0 + i * H);
@@ -50,8 +50,17 @@ test("words", () => {
   assert.deepEqual(countedHours(NaN), []);
 });
 
-test("a strip's hour names its day and time, and a phone's three hours where they end", () => {
+test("a strip's cell names its day and the hours it holds", () => {
   const at = Date.parse("2026-12-22T22:00:00Z");
-  assert.equal(cellTime(at), "Tue, Dec 22 14:00 PT");
-  assert.equal(cellTime(at, 3), "Tue, Dec 22 14:00 to 17:00 PT");
+  assert.equal(cellTime(at, at + H), "Tue, Dec 22 14:00 PT");
+  assert.equal(cellTime(at + 4 * H, at + 10 * H), "Tue, Dec 22 18:00 to 24:00 PT");
+});
+test("joined hours stand on the day's own blocks as the week moves on, and the newest ends where the count does", () => {
+  const week = (first, n) => spans(Array.from({ length: n }, (_, i) => T0 + (first + i) * H), 6).map((s) => [(s.from - T0) / H, (s.to - T0) / H]);
+  assert.deepEqual(week(4, 16), [[4, 6], [6, 12], [12, 18], [18, 20]]);
+  // An hour later the blocks between are the same ones; the first has lost an hour and the last gained one.
+  assert.deepEqual(week(5, 16), [[5, 6], [6, 12], [12, 18], [18, 21]]);
+  // The night the clocks go back: midnight to 06:00 is seven hours long, and one block.
+  const back = Date.parse("2026-11-01T07:00:00Z");
+  assert.deepEqual(spans(Array.from({ length: 8 }, (_, i) => back + i * H), 6).map((s) => s.at.length), [7, 1]);
 });
