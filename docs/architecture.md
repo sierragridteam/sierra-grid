@@ -24,7 +24,7 @@ on demand. `src/pages/[view].astro` and `index.astro` render the shell
 | `/weather/` | `weather` | Answer, tiles, elevation profile, alert map, hourly grid, week |
 | `/wildfires/`, `/power/` | `conditions` | Live when something is active; the season's record when not |
 | `/mesh/` | `mesh` → `mesh-network` | How many radios, how active: live map, what is arriving, every radio's week |
-| `/mesh/node/` | `nodes`, `node` | The table of nodes, here and beyond; with `?node=` one of them, gateways included: its week, neighbors or what it hears, readings |
+| `/mesh/node/` | `nodes`, `node` | The table of nodes, here and beyond; with `?node=` one of them, gateways included: its last seven days, neighbors or what it hears, readings |
 | `/mesh/messages/` | `messages` | Messages heard on the public channels, a channel at a time |
 | `/mesh/reach/` | `reach` | Redirects to the gateway's own page (`?gateway=`), else to Mesh |
 | `/mesh/packets/` | `packets` | Packets the gateway radios heard, and one packet's path to each radio |

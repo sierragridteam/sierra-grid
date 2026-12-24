@@ -26,8 +26,8 @@ import { regionTimeZone } from "../time";
 import { nodeKey } from "../mesh-reach";
 import { packetKey, reporting, reportingAsRead, type Delivery, type Packet } from "../mesh-packets";
 import { nameText } from "../mesh-messages";
-import { against, countedHours, gatewayRhythm, joinHours, meshTitle, type HourlyDelivery, type Rhythm } from "../mesh-rhythm";
-import { packetItem } from "../mesh-parts";
+import { against, cellTime, countedHours, gatewayRhythm, joinHours, meshTitle, type HourlyDelivery, type Rhythm } from "../mesh-rhythm";
+import { packetItem, packetsThen } from "../mesh-parts";
 
 const HOUR = 3_600_000, DAYS = 7, REFRESH_MS = 60_000, ARRIVING_MS = 30_000, ARRIVING_SHOWN = 9;
 /** A phone has no room for a column an hour: six hours to a cell there. */
@@ -53,7 +53,10 @@ type State = {
   deliveryFrom: number; deliveryAt: number;
   /** The newest packets, newest first. */
   arriving: Packet[]; arrivingState: "loading" | "ready" | "failed"; arrivingAt: number;
-  pattern: Pattern; narrow: boolean; now: number;
+  pattern: Pattern;
+  /** The hour selected in the week: whose, and its start. Kept when the measurement changes: the same hour, read another way. */
+  cell?: { key: string; at: number };
+  narrow: boolean; now: number;
 };
 
 export async function mountNetwork(ctx: Context) {
@@ -146,7 +149,7 @@ export async function mountNetwork(ctx: Context) {
           s.arriving.length ? html`<div class="feed" data-nosnippet>${repeat(s.arriving, packetKey, (p) => packetItem(p, state))}</div>${s.arrivingState === "failed" ? html`<p class="meta" role="status">Newer packets could not be read; these are as of ${fmt(s.arrivingAt)}.</p>` : rep.warning ? html`<p class="meta" role="status">${rep.warning}</p>` : nothing}`
           : html`<p class="meta" role="status">${s.arrivingState === "loading" ? "Reading the latest packets…" : s.arrivingState === "failed" ? "The latest packets could not be read." : "No packets listed."}</p>`)}
       </div>
-      ${weekPanel(s, regional, buckets, through, href, (a, b) => packetsUrl(state, a, b), (pattern) => store.set({ pattern }))}
+      ${weekPanel(s, regional, buckets, through, href, (a, b) => packetsThen(state, a, b), (pattern) => store.set({ pattern }), (cell) => store.set({ cell }))}
       <p class="meta mesh-footnote" data-page-updated>What the gateways heard is not everything that was sent. Updated ${fmt(s.generatedAt)}, refreshing every minute.</p>`;
   }, { signal });
 
@@ -224,10 +227,12 @@ const short = (name: string) => nameText(name).replace(/^SIERRA /i, "");
 
 /**
  * Every radio's week: gateways first (what each heard), then the radios a
- * monitor counts for. A cell opens the packets heard in those hours. A radio
+ * monitor counts for. A cell is read under
+ * its strip and, selected, leads to its radio; a gateway's also to what was
+ * heard then, which is every radio's packets and so is offered nowhere else. A radio
  * nobody counts for has no row of empty cells; it is named under the grid.
  */
-function weekPanel(s: State, regional: MeshNode[], buckets: number[], through: number, href: (key: string) => string, packets: (from: number, to: number) => string, onPattern: (p: Pattern) => void) {
+function weekPanel(s: State, regional: MeshNode[], buckets: number[], through: number, href: (key: string) => string, packets: (from: number, to: number) => unknown, onPattern: (p: Pattern) => void, onCell: (cell: State["cell"]) => void) {
   const pattern = patterns.find((p) => p.id === s.pattern)!;
   const blank = (values: (number | null)[]): Rhythm => ({ values, off: values.map(() => false) });
   const gateways = s.delivery?.receivers ?? [], listed = new Set(gateways.map((g) => nodeKey(g.id)));
@@ -246,13 +251,20 @@ function weekPanel(s: State, regional: MeshNode[], buckets: number[], through: n
   const size = s.narrow ? NARROW_HOURS : 1;
   const starts = buckets.filter((_, i) => i % size === 0);
   const day = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, weekday: "short" }), hour = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, hour: "numeric", hourCycle: "h23" });
+  /** Where the selected cell stands in a group: the hours move on, and a phone joins them, so it is found by its time. */
+  const placeOf = (list: typeof rows) => {
+    const row = list.findIndex((r) => r.key === s.cell?.key), column = starts.findIndex((t) => s.cell && t <= s.cell.at && s.cell.at < t + size * HOUR);
+    return row >= 0 && column >= 0 ? { row, column } : undefined;
+  };
+  const actions = (list: typeof rows, at: ReturnType<typeof placeOf>) => at && html`${moreLink(href(list[at.row].key), "Open node")}${list[at.row].group === "Gateways" && joinHours(list[at.row].rhythm, size).values[at.column] !== null ? packets(starts[at.column], starts[at.column] + size * HOUR) : nothing}`;
   return card({ variant: "panel", title: "The last seven days", kicker: "Every node, hour by hour", as: "section", class: "mesh-week", id: "mesh-week",
     actions: segmented({ name: "mesh-pattern", label: "Show", options: patterns.map((p) => ({ value: p.id, label: p.label })), value: pattern.id, onChange: (v) => onPattern(v as Pattern) }) },
     html`${rows.length ? groups.map((g, i) => heatmap({
-        label: `${pattern.label} by radio${g.name ? `: ${g.name}` : ""}`, summary: `${g.rows.length} radios over ${DAYS} days. A cell opens the packets heard then.`,
-        columns: starts.map((t) => ({ label: fmt(t), tick: i === groups.length - 1 && Number(hour.format(t)) % 24 < size ? day.format(t) : undefined, href: packets(t, t + size * HOUR) })),
+        label: `${pattern.label} by radio${g.name ? `: ${g.name}` : ""}`, summary: `${g.rows.length} radios over ${DAYS} days.`,
+        columns: starts.map((t) => ({ label: cellTime(t, size), tick: i === groups.length - 1 && Number(hour.format(t)) % 24 < size ? day.format(t) : undefined })),
         rows: g.rows.map((r) => { const joined = joinHours(r.rhythm, size); return { label: short(r.name), href: href(r.key), group: g.name || undefined, values: joined.values, off: joined.off, note: alarm.has(r.key) ? "●" : undefined }; }),
         unit: pattern.unit, decimals: pattern.decimals, color: pattern.color, legend: pattern.legend, offLabel: "not listening",
+        selected: placeOf(g.rows), readout: { onSelect: (c) => onCell(c && { key: g.rows[c.row].key, at: starts[c.column] }), actions: actions(g.rows, placeOf(g.rows)) },
       })) : html`<p class="meta" role="status">${s.archivesLoading ? "Reading the week…" : unread.length || recordFailed ? "The week could not be read." : "No readings in the last seven days."}</p>`}
       ${recordFailed && rows.length ? html`<p class="meta" role="status">The gateways' record could not be read.</p>` : nothing}
       ${unread.length ? html`<p class="meta mesh-without">Could not be read: ${named(unread)}</p>` : nothing}

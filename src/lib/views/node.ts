@@ -2,7 +2,7 @@
  * One radio: a repeater, a companion, or a gateway, which is a radio that also
  * says what it hears. Every link to a node on Grid lands here. In the order
  * every record keeps (`recordLayout`): what it is and how it is doing, a few
- * figures, its week hour by hour, who it exchanges packets with, and its raw
+ * figures, its last seven days hour by hour, who it exchanges packets with, and its raw
  * readings folded last. An hour without a record is drawn as "not listening",
  * never as silence (`mesh-rhythm.ts`).
  */
@@ -20,7 +20,7 @@ import { answerWords, heardFromView, mapFeatures, nodeKey, placeIndex, reachOfVi
 import { against, countedHours, gatewayRhythm, type HourlyDelivery, type Rhythm } from "../mesh-rhythm";
 import { reporting, reportingAsRead, type Delivery, type Packet } from "../mesh-packets";
 import { nameText } from "../mesh-messages";
-import { packetItem, weekHeat } from "../mesh-parts";
+import { announcementItem, packetItem, weekHeat } from "../mesh-parts";
 import { pageHero } from "../hero";
 import { mountNodes } from "./nodes";
 import { createStore, region } from "@sierragridteam/design-system/lib/region";
@@ -36,7 +36,7 @@ const NEIGHBOURS_SHOWN = 8;
 type Got<T> = { state: "loading" } | { state: "failed"; missing?: boolean } | { state: "ready"; value: T };
 type Page = {
   report: Got<Report>; archive: Got<V1MeshTelemetryArchive>; links: Got<NodeLinks>; delivery: Got<HourlyDelivery & Delivery>;
-  hears: Answer<HeardFrom>; heardBy: Answer<ReachOf>; packets: Got<Packet[]>; days: 1 | 7; narrow: boolean; now: number;
+  hears: Answer<HeardFrom>; heardBy: Answer<ReachOf>; packets: Got<Packet[]>; days: 1 | 7; /** The hour selected in the week: its start. */ hour?: number; narrow: boolean; now: number;
   /** Refreshes have failed for a while: what was read is no longer about now. */
   old: boolean;
 };
@@ -123,9 +123,11 @@ export async function mount(ctx: Context) {
         ? html`${stat({ label: "Heard · 24 h", value: d.hears ? d.hears.packets.toLocaleString("en-US") : s.hears.state === "loading" ? "…" : "—", sub: d.listening ? "packets" : Number.isFinite(last) ? `last record ${fmt(last)}` : "no record", ...(d.listening ? { href: packetsUrl(state), actionLabel: "Packets heard" } : {}) })}
           ${stat({ label: "Hears directly", value: d.hears ? String(d.hears.nodes.length) : s.hears.state === "loading" ? "…" : "—", sub: d.hears ? "named repeaters" : "not known", ...(d.hears ? { href: "#neighbours", actionLabel: "Repeaters it hears" } : {}) })}`
         : html`${stat({ label: "Last active", value: d.active === undefined ? "—" : ageText(s.now - d.active), sub: d.active === undefined ? "nothing heard on record" : "ago on the mesh" })}
-          ${stat({ label: "Links · 72 h", value: s.links.state === "ready" ? String(d.around.length) : s.links.state === "failed" ? "—" : "…", sub: s.links.state === "ready" ? `${near} within 40 km` : s.links.state === "failed" ? "could not be read" : "", ...(d.around.length ? { href: "#neighbours", actionLabel: "Its neighbors" } : {}) })}`}
+          ${stat({ label: "Links · 72 h", value: s.links.state === "ready" ? String(d.around.length) : s.links.state === "failed" ? "—" : "…", sub: s.links.state === "ready" ? `${near} within 40 km` : s.links.state === "failed" ? "could not be read" : "", ...(d.around.length ? { href: "#neighbours", actionLabel: "Neighbors" } : {}) })}`}
       ${pace?.latest !== undefined ? stat({ label: "Pace", value: `${pace.latest.toFixed(0)}/min`, sub: pace.text }) : nothing}
       ${volts !== undefined && volts !== null ? stat({ label: "Battery", value: `${volts.toFixed(2)} V`, sub: voltsAt ? `read ${ageText(s.now - voltsAt)} ago` : "" }) : nothing}`;
+    // Which count it is depends on whether this is a gateway, which is not known until the record is read.
+    const weekTitle = gateway ? "Packets heard, last 7 days" : s.delivery.state === "ready" ? "Packets received, last 7 days" : "Packets, last 7 days";
     const hasMap = d.at ? true : !!d.hears?.nodes.length;
     const profile = d.report ? reportProfile(d.report, [], s.now) : undefined;
     return recordLayout({
@@ -136,15 +138,15 @@ export async function mount(ctx: Context) {
       notice: d.issues.length ? html`<ul class="node-issues">${d.issues.map((i) => html`<li>${badge(i.text, { tone: i.severity === "alarm" ? "alarm" : "elevated" })}</li>`)}</ul>` : nothing,
       facts,
       lead: d.rhythm
-        ? recordSection({ title: "Its week", level: 2, note: gateway ? "packets heard, by hour" : "packets received, by hour", id: "week" },
-            weekHeat({ label: `${d.name}, packets by hour`, hours: d.hours, rhythm: d.rhythm, unit: "/min", state, narrow: s.narrow }))
-        : s.archive.state === "loading" || s.delivery.state === "loading" ? recordSection({ title: "Its week", level: 2 }, words({ state: "loading" }, "Its week"))
-        : recordSection({ title: "Its week", level: 2 }, html`<p class="meta">${s.archive.state === "failed" || s.delivery.state === "failed" ? "Its hourly record could not be read." : "No monitor counts this radio's packets, so there is no hourly record."}</p>`),
+        ? recordSection({ title: weekTitle, level: 2, note: "by hour", id: "week" },
+            weekHeat({ label: `${d.name}, packets by hour`, hours: d.hours, rhythm: d.rhythm, unit: "/min", state, narrow: s.narrow, selectedFrom: s.hour, onSelect: (hour) => store.set({ hour }), packets: gateway }))
+        : s.archive.state === "loading" || s.delivery.state === "loading" ? recordSection({ title: weekTitle, level: 2 }, words({ state: "loading" }, "The hourly record"))
+        : recordSection({ title: weekTitle, level: 2 }, html`<p class="meta">${s.archive.state === "failed" || s.delivery.state === "failed" ? "The hourly record could not be read." : "No monitor counts this radio's packets, so there is no hourly record."}</p>`),
       main: html`
         ${recordSection({ title: gateway ? "What it hears" : "Neighbors", level: 2, id: "neighbours", note: gateway ? (s.hears.state === "ready" ? windowText(s.hears.value) : "") : "last 72 h" }, html`
           ${hasMap ? html`<div id="node-map"></div>` : nothing}
-          ${gateway ? hearsList(s, d) : s.links.state !== "ready" ? words(s.links, "Its links") : around(d, s.now)}`)}
-        ${recordSection({ title: gateway ? "Latest packets it heard" : "Its latest announcements", level: 2, actions: gateway ? moreLink(packetsUrl(state), "All packets") : undefined }, recent(s, gateway))}`,
+          ${gateway ? hearsList(s, d) : s.links.state !== "ready" ? words(s.links, "Links") : around(d, s.now)}`)}
+        ${recordSection({ title: gateway ? "Latest packets heard" : "Node announcements", level: 2, actions: gateway ? moreLink(packetsUrl(state), "All packets") : undefined }, recent(s, gateway))}`,
       aside: html`
         ${d.node.admin || d.archive?.samples.length ? recordSection({ title: "Readings", level: 2, actions: segmented({ name: "node-days", label: "Period", value: String(s.days), options: [{ value: "1", label: "24 h" }, { value: "7", label: "7 days" }], onChange: (v) => store.set({ days: v === "1" ? 1 : 7 }) }) }, readings(s, d.archive)) : nothing}
         ${gateway ? nothing : recordSection({ title: "Heard by gateways", level: 2, note: s.heardBy.state === "ready" ? windowText(s.heardBy.value) : "" }, heardBy(s))}`,
@@ -180,7 +182,7 @@ export async function mount(ctx: Context) {
     if (gateway && !alone) return html`<p class="meta">${derived(s).listening ? "Several gateways are listening; the packet list covers all of them." : derived(s).rep.state === "current" ? "Not listening now." : "Whether it is listening now is not known."}</p>`;
     const mine = gateway ? s.packets.value : s.packets.value.filter((p) => p.sender && nodeKey(p.sender.id) === key);
     if (!mine.length) return html`<p class="meta">${gateway ? "No packets listed." : "None among the latest announcements read."}</p>`;
-    return html`<div class="feed">${mine.slice(0, 6).map((p) => packetItem(p, state))}</div>`;
+    return html`<div class="feed">${mine.slice(0, 6).map((p) => (gateway ? packetItem : announcementItem)(p, state))}</div>`;
   }
   function readings(s: Page, archive?: V1MeshTelemetryArchive) {
     if (!archive) return words(s.archive, "Readings");

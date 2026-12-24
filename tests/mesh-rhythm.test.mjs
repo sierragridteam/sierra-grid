@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { against, countedHours, gatewayRhythm, joinHours, meshTitle, periodTitle, streamRhythm, weekGrid } from "../src/lib/mesh-rhythm.ts";
+import { against, countedHours, gatewayRhythm, joinHours, meshTitle, periodTitle, streamRhythm, weekGrid, cellTime } from "../src/lib/mesh-rhythm.ts";
 
 const H = 3_600_000, T0 = Date.parse("2026-12-21T08:00:00Z"); // midnight in Pacific time
 const hours = [0, 1, 2, 3].map((i) => T0 + i * H);
@@ -48,4 +48,10 @@ test("words", () => {
   const h = countedHours(T0 + 90 * 60_000, 1);
   assert.deepEqual([h.length, h.at(-1)], [24, T0]);
   assert.deepEqual(countedHours(NaN), []);
+});
+
+test("a strip's hour names its day and time, and a phone's three hours where they end", () => {
+  const at = Date.parse("2026-12-22T22:00:00Z");
+  assert.equal(cellTime(at), "Tue, Dec 22 14:00 PT");
+  assert.equal(cellTime(at, 3), "Tue, Dec 22 14:00 to 17:00 PT");
 });

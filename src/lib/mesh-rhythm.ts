@@ -93,6 +93,8 @@ const dayText = new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, wee
 /** "Monday 13:00 to 14:00": the period a cell opened. The record is a week long, so a weekday could name two days: the date is under it. */
 export const periodTitle = (from: number, to: number) => `${weekday.format(from)} ${clock.format(from)} to ${clock.format(to)}`;
 export const periodDay = (from: number) => dayText.format(from);
+/** An hour (or a phone's three) of a strip, as its line reads it: "Tue, Dec 22 14:00 PT", "Tue, Dec 22 12:00 to 15:00 PT". */
+export const cellTime = (from: number, hours = 1) => `${dayText.format(from)} ${clock.format(from)}${hours > 1 ? ` to ${clock.format(from + hours * HOUR)}` : ""} PT`;
 
 /** The mesh in a sentence: the Mesh page's title. */
 export function meshTitle(active: number, total: number): string {

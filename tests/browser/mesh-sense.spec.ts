@@ -4,24 +4,53 @@ import AxeBuilder from "@axe-core/playwright";
 
 const phone = { width: 390, height: 844 };
 const week = (page: Page) => page.locator("#mesh-week");
-const cells = "a.ds-heatmap__cell";
+const cells = "a.ds-heatmap__cell", pressed = "button.ds-heatmap__cell";
 const settled = async (page: Page) => {
   await expect(page.locator(".mesh-kpis .stat").first()).toBeVisible({ timeout: 30000 });
-  await expect(week(page).locator(cells).first()).toBeVisible({ timeout: 30000 });
+  await expect(week(page).locator(pressed).first()).toBeVisible({ timeout: 30000 });
 };
 const fits = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 const accessible = async (page: Page) => expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 160)}`)).toEqual([]);
 
-test("Mesh answers in its title, and a cell opens the packets of its hour, marked in the same week", async ({ page }) => {
+test("Mesh answers in its title; a gateway's hour is read in place and leads to the packets heard then, marked in their week", async ({ page }) => {
   await page.goto("/mesh/"); await settled(page);
   await expect(page.locator("h1")).toHaveText(/nodes (active )?in the last hour$/);
-  const cell = week(page).locator(cells).last(), href = new URL((await cell.getAttribute("href"))!, page.url());
-  expect(Date.parse(href.searchParams.get("to")!) - Date.parse(href.searchParams.get("from")!)).toBe(3_600_000);
+  const strip = week(page).locator(".ds-heatmap").first(), cell = strip.locator(`${pressed}:not(.is-off, .is-empty)`).last();
+  await cell.hover();
+  await expect(strip.locator(".ds-heatmap__point")).toHaveText(/ · \w{3}, \w{3} \d+ \d\d:00 PT: \d+\/min$/);
   await cell.click();
+  await expect(page).toHaveURL(/\/mesh\/$/);
+  const chosen = strip.locator(".ds-heatmap__chosen"), packets = chosen.getByRole("link", { name: "All packets heard this hour" });
+  await expect(chosen.getByRole("link", { name: "Open node" })).toBeVisible();
+  const href = new URL((await packets.getAttribute("href"))!, page.url());
+  expect(Date.parse(href.searchParams.get("to")!) - Date.parse(href.searchParams.get("from")!)).toBe(3_600_000);
+  await accessible(page);
+  await packets.click();
   await expect(page).toHaveURL(/\/mesh\/packets\/\?from=/);
   await expect(page.locator("h1")).toHaveText(/^\w+day \d\d:00 to \d\d:00$/);
   await expect(page.locator(".packets-week .is-selected")).toHaveCount(1, { timeout: 30000 });
   await accessible(page);
+});
+
+test("a repeater's hour offers its node and never everyone's packets, and stays selected as the measurement changes", async ({ page }) => {
+  await page.goto("/mesh/"); await settled(page);
+  const strip = week(page).locator(".ds-heatmap").last(), cell = strip.locator(`${pressed}:not(.is-empty)`).last();
+  await expect(strip).toContainText("Repeaters", { timeout: 30000 });
+  await cell.click();
+  const links = week(page).locator(".ds-heatmap__chosen a"), reading = week(page).locator(".ds-heatmap__chosen [role=status]").filter({ hasText: "·" });
+  await expect(links).toHaveText(["Open node"]);
+  const hour = (await reading.innerText()).replace(/: [^:]*$/, "");
+  await week(page).getByRole("radio", { name: "Battery" }).check();
+  await expect(reading).toContainText(`${hour}: `);
+  await expect(reading).not.toContainText("/min");
+  await expect(links).toHaveText(["Open node"]);
+  await links.click();
+  await expect(page).toHaveURL(/\/mesh\/node\/\?node=[0-9a-f]{64}$/);
+  await expect(page.locator("#week h2")).toHaveText("Packets received, last 7 days", { timeout: 30000 });
+  await expect(page.locator(".node-page")).toContainText("Node announcements");
+  await page.locator(`#week ${pressed}:not(.is-empty)`).first().click();
+  await expect(page.locator("#week .ds-heatmap__chosen")).toContainText("/min");
+  await expect(page.locator("#week .ds-heatmap__chosen a")).toHaveCount(0);
 });
 
 test("the week is one tab stop a strip, and the arrow keys move in it", async ({ page }) => {
@@ -44,6 +73,7 @@ test("a radio opens from its row; a gateway says what it hears, and Back returns
   await expect(page).toHaveURL(/\/mesh\/node\/\?node=[0-9a-f]{64}$/);
   await expect(page.locator(".node-state")).toContainText("Gateway", { timeout: 30000 });
   await expect(page.locator("#neighbours")).toContainText("What it hears");
+  await expect(page.locator("#week h2")).toHaveText("Packets heard, last 7 days");
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(page.locator("#trail a")).toHaveText(["Mesh network", "Nodes"]);
   await accessible(page);
@@ -135,7 +165,7 @@ test("on a phone nothing runs past the screen and a cell is wide enough to press
   await accessible(page);
   await page.goto(`/mesh/node/?node=${key}`);
   await expect(page.locator("#week .ds-heatmap")).toBeVisible({ timeout: 30000 }); await fits(page);
-  expect((await page.locator(`#week ${cells}`).first().boundingBox())!.width).toBeGreaterThan(24);
+  expect((await page.locator(`#week ${pressed}`).first().boundingBox())!.width).toBeGreaterThan(24);
   await page.goto("/mesh/packets/");
   await expect(page.locator("#packet-rows .packet-item").first()).toBeVisible({ timeout: 30000 }); await fits(page);
 });
@@ -192,5 +222,8 @@ test("a gateway page left open for hours draws no recorded hour as not listening
   const week = await (await fetch(`https://data.sierragridteam.org/api/v1/mesh/delivery?bucket=HOUR&from=${iso(to - 12 * 3_600_000)}&to=${iso(to)}`)).json();
   const heard = week.receivers.find((r: any) => r.id.endsWith(gateway)).buckets.filter((b: any) => b.hoursCounted > 0 && Date.parse(b.start) < Date.parse(week.stream.rolledUpThrough)).map((b: any) => iso(Date.parse(b.start)));
   expect(heard.length).toBeGreaterThan(0);
-  for (const start of heard) await expect(page.locator(`#week a.ds-heatmap__cell[href*="from=${encodeURIComponent(start)}"]`)).not.toHaveClass(/is-off/, { timeout: 15000 });
+  const part = (t: number, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", ...o }).format(t);
+  // A cell is named by its day and the hour it starts: "Tue, Dec 22 · 14:00 to 15:00 PT: 32/min".
+  const name = (start: string) => `${part(Date.parse(start), { weekday: "short", month: "short", day: "numeric" })} · ${part(Date.parse(start), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} to `;
+  for (const start of heard) await expect(page.locator(`#week ${pressed}[aria-label^="${name(start)}"]`)).not.toHaveClass(/is-off/, { timeout: 15000 });
 });

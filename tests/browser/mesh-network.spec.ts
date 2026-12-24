@@ -63,7 +63,7 @@ test("readings that cannot be read are said on the node's page", async ({ page }
   await page.route("https://data.sierragridteam.org/api/v1/mesh/telemetry*", route => route.abort());
   await page.route("https://data.sierragridteam.org/api/v1/mesh/delivery*", route => route.abort());
   await page.goto(href!); await ready(page);
-  await expect(page.locator(".record__lead")).toContainText("Its hourly record could not be read.", { timeout: 30000 });
+  await expect(page.locator(".record__lead")).toContainText("The hourly record could not be read.", { timeout: 30000 });
 });
 
 
@@ -175,6 +175,6 @@ test("a node's page draws the neighbors that share a position and lists every on
 test("a node's links that cannot be read are said, and the page still shows where the node is", async ({ page }) => {
   await page.route("https://data.sierragridteam.org/api/v1/mesh/links?node=*", route => route.abort());
   await openMonitored(page);
-  await expect(page.locator("#neighbours")).toContainText("Its links could not be read.", { timeout: 30000 });
+  await expect(page.locator("#neighbours")).toContainText("Links could not be read.", { timeout: 30000 });
   await expect(page.locator("#neighbours sierra-geo-map")).toBeVisible();
 });
