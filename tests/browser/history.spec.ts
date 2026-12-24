@@ -32,12 +32,14 @@ test("event filters and selection are shareable, and the homepage feed uses live
   await expect(page.locator("#overview-summary h1")).toContainText(said);
   await expect(page.locator("#overview-summary")).not.toContainText("Worth your attention");
   await page.locator("#overview-summary").getByRole("link", { name: "Browse all events" }).click(); await ready(page);
-  await page.locator(".feed-item a").first().click(); await ready(page);
+  // A radio's report opens the radio's own page; every other opens beside the list.
+  const reports = page.locator('.feed-item a:not([href*="/mesh/node/"])');
+  await reports.first().click(); await ready(page);
   await expect(page.locator("#browser-detail h2")).toBeVisible();
   // The newest report may have no shape (a burn-day status has none): the map's controls are checked on the first that has one.
-  const items = await page.locator(".feed-item a").count();
+  const items = await reports.count();
   for (let i = 0; i < Math.min(items, 12) && !(await page.locator("#browser-detail sierra-geo-map").count()); i++) {
-    await page.locator(".feed-item a").nth(i).click(); await ready(page);
+    await reports.nth(i).click(); await ready(page);
     await expect(page.locator("#browser-detail h2")).toBeVisible();
     await page.locator("#browser-detail sierra-geo-map").waitFor({ timeout: 3000 }).catch(() => {});
   }

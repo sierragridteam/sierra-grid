@@ -60,7 +60,7 @@ test("Events filters by type, status and importance and has no text box; text be
   await expect(page.locator("#finder-search")).toHaveValue("zzzz-no-such-report");
   // One that also named a report still opens that report, in Events and without the text.
   await page.goto("/events/?status=all"); await ready(page);
-  const record = new URL((await page.locator(".feed-item a").first().getAttribute("href"))!, page.url()).searchParams.get("record")!;
+  const record = new URL((await page.locator('.feed-item a[href*="record="]').first().getAttribute("href"))!, page.url()).searchParams.get("record")!;
   await page.goto(`/events/?status=all&q=anything&record=${encodeURIComponent(record)}`); await ready(page);
   await expect(page).toHaveURL(/\/events\//);
   expect(new URL(page.url()).searchParams.has("q")).toBe(false);
