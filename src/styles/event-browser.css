@@ -25,6 +25,13 @@
 .report-quote--long { display: block; }
 .report-original { margin-bottom: var(--space-3); }
 .report-original > summary { cursor: pointer; color: var(--brand-green); font-size: var(--fs-ui); padding-block: var(--space-1); }
+/* An NWS bulletin: its own headings beside its own words; stacked where the card is narrow. */
+.report-bulletin { container-type: inline-size; display: grid; gap: var(--space-4); margin: 0; }
+.report-bulletin dt { color: var(--ink-secondary); font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+.report-bulletin dd { display: grid; gap: var(--space-2); max-width: 65ch; margin: 0; overflow-wrap: anywhere; }
+.report-bulletin :is(p, ul) { margin: 0; }
+.report-bulletin ul { padding-left: 1.2em; }
+@container (min-width: 32rem) { .report-bulletin > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: var(--space-4); align-items: baseline; } }
 .report-legend { display: flex; align-items: center; gap: var(--space-2); }
 .report-legend__source, .report-legend__system { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-muted); }
 .report-legend__system { border-radius: 2px; background: transparent; border: 1.5px solid var(--ink-muted); margin-left: var(--space-2); }

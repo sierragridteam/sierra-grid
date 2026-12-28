@@ -7,6 +7,7 @@
 import type { Report, Revision } from "./event-model.ts";
 import { humanize, isReading } from "./event-model.ts";
 import { regionTimeZone } from "./time.ts";
+import { readBulletin, type BulletinPart } from "./weather-bulletin.ts";
 import { ROAD_CHAINS_ON_RECORD_FROM, roadChainLevel } from "./road-corridor.ts";
 import { OTHER_OVERDUE, REPEATER_EVERY, REPEATER_OVERDUE, onRelaySchedule } from "./mesh-monitors.ts";
 
@@ -32,6 +33,8 @@ export type Profile = {
   when?: string;
   /** The source's own words when the envelope has none (burn: the line's message and call transcript). */
   original?: { text: string; full?: string };
+  /** The source's bulletin, part by part, in its own words (NWS: what, where, when, impacts). */
+  bulletin?: BulletinPart[];
   /** Said in place of the original report when its text is already on the page (a feed's error is its reason given). */
   originalNote?: string;
   timeline: ProfileMoment[];
@@ -42,6 +45,7 @@ export type Profile = {
 const DAY = 86_400_000;
 const zoned = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: regionTimeZone, hourCycle: "h23", ...options });
 const clock = zoned({ hour: "2-digit", minute: "2-digit" });
+const weekday = zoned({ weekday: "short" });
 const dayLabel = zoned({ month: "short", day: "numeric" });
 const dayKey = zoned({ year: "numeric", month: "2-digit", day: "2-digit" });
 const ms = (value: unknown) => (typeof value === "string" && value ? Date.parse(value) : NaN);
@@ -334,18 +338,33 @@ function evacuation(report: Report, revisions: Revision[], now: number): Profile
 
 function weatherAlert(report: Report, revisions: Revision[], now: number): Profile {
   const w = report.weatherAlert!;
-  const ends = ms(report.expires);
+  const starts = ms(report.effective), ends = ms(report.expires);
+  // A replaced or cancelled notice keeps its planned times, but nothing is counting down to them.
+  const over = report.status === "RESOLVED" || report.status === "EXPIRED";
+  const { parts, snow, gusts } = readBulletin(report.description, report.category, w.instruction);
+  const time = (label: string, t: number): ProfileStat => ({
+    label, value: Number.isFinite(t) ? `${weekday.format(t)} ${clock.format(t)} PT` : "Not given",
+    sub: Number.isFinite(t) ? [dayLabel.format(t), over ? "" : t > now ? `in ${duration(t - now)}` : ago(t, now)].filter(Boolean).join(" · ") : undefined,
+  });
+  const stamp = (t: number) => `${weekday.format(t)}, ${dayLabel.format(t)}, ${clock.format(t)} PT`;
   return {
+    // The notice's own times are the hazard's, not when it was issued, so the header does not call them a report time.
+    when: !Number.isFinite(starts) ? undefined : over ? "No longer in effect" : starts > now ? `Starts ${stamp(starts)}` : ends <= now ? `Ended ${stamp(ends)}` : `In effect since ${stamp(starts)}`,
     stats: [
-      { label: "NWS severity", value: w.nwsSeverity || "Not reported" },
-      { label: "Certainty", value: w.certainty || "Not reported" },
-      { label: "Urgency", value: w.urgency || "Not reported" },
-      { label: "Ends", value: Number.isFinite(ends) ? `${clock.format(ends)} PT` : "Not given", sub: Number.isFinite(ends) ? (ends > now ? `in ${duration(ends - now)} · ${windowDay(ends, now)}` : "ended") : undefined },
+      time(starts > now || over ? "Starts" : "Started", starts),
+      time(ends <= now && !over ? "Ended" : "Ends", ends),
+      ...(snow ? [{ label: "Snow", ...snow }] : []),
+      ...(gusts ? [{ label: "Wind gusts", ...gusts }] : []),
     ],
+    bulletin: parts.length ? parts : undefined,
     // The NWS area description lists every zone in words; the zone codes say the same compactly.
-    sections: [{ title: "Notice", items: [{ label: "Instruction", value: w.instruction ? w.instruction.replace(/\s*\n\s*/g, " ") : undefined }, { label: "Zones", identifiers: w.zones?.length ? w.zones : undefined }] }],
+    sections: [{ title: "Forecast zones", items: [{ label: "Zones", identifiers: w.zones?.length ? w.zones : undefined }] }],
     identifiers: [],
-    ...moments([{ at: ms(report.effective), label: "In effect" }, ...common(report, revisions), ...changes(revisions, () => ({})), { at: ends, label: "Ends" }], now),
+    ...moments([
+      { at: starts, label: starts > now ? "Starts" : "In effect" },
+      ...common(report, revisions).filter((e) => e.label !== "Reported"),
+      ...changes(revisions, () => ({})), { at: ends, label: "Ends" },
+    ], now),
   };
 }
 

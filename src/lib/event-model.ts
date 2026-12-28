@@ -100,11 +100,14 @@ export function reportTitle(report: { headline?: string; subhead?: string }) {
 export function reportFeedProps(report: Report, href: string, revision?: Revision): FeedItemProps {
   const time = revision?.observedAt || revision?.ingestedAt || report.ingestedAt;
   const closure = report.status === "SCHEDULED" ? report.roadIncident?.closure : undefined;
+  // A notice still to come says when it applies.
+  const upcoming = report.status === "SCHEDULED" && report.weatherAlert && report.effective ? report : undefined;
   return {
     title: reportTitle(report), href,
     severity: { tone: ["SEVERE", "EXTREME"].includes(report.severity) ? "alarm" : report.severity === "MODERATE" ? "elevated" : "muted", label: humanize(report.severity) },
     tags: [typeLabel(report.layer), humanize(report.status)], place: report.areaLabel,
-    when: revision ? `${regionalTime(time)} · Revision ${revision.revision}` : closure ? `${regionalTime(closure.plannedStart)} – ${regionalTime(closure.plannedEnd)}` : undefined,
+    when: revision ? `${regionalTime(time)} · Revision ${revision.revision}` : closure ? `${regionalTime(closure.plannedStart)} – ${regionalTime(closure.plannedEnd)}`
+      : upcoming ? (upcoming.expires ? `${regionalTime(upcoming.effective)} – ${regionalTime(upcoming.expires)}` : `Starts ${regionalTime(upcoming.effective)}`) : undefined,
     received: revision ? undefined : relativeTime(time), receivedAt: time,
     source: (report.provenance.attribution || report.provenance.sourceName || "Source not supplied") + (report.enhancement?.fields.length ? " · Grid summary" : ""),
   };

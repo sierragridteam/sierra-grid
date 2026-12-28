@@ -88,8 +88,14 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const moments = profile ?? genericTimeline(report, s.revisions);
     const reported = moments.timeline.find(m => m.label === "Reported");
     const linkedSource = /^https?:\/\//.test(sourceUrl) ? html`<a href=${sourceUrl} target="_blank" rel="noopener noreferrer">${attribution} ↗</a>` : attribution;
+    // A bulletin's parts read as prose under their own headings, not as label and value rows.
+    const bulletin = profile?.bulletin;
+    const bulletinCard = bulletin ? [block("Forecast details", html`<dl class="report-bulletin">${bulletin.map(part => html`<div>
+        <dt>${part.label}</dt>
+        <dd>${part.list ? html`<ul>${part.paragraphs.map(text => html`<li>${text}</li>`)}</ul>` : part.paragraphs.map(text => html`<p>${text}</p>`)}</dd>
+      </div>`)}</dl>`)] : [];
     const details = profile
-      ? profile.sections.map(section => block(section.title, propertyList({ label: section.title, items: section.items })))
+      ? [...bulletinCard, ...profile.sections.map(section => block(section.title, propertyList({ label: section.title, items: section.items })))]
       : fields.length ? [block("Details", html`${groupFields(fields).map(([group, items]) => html`${group ? html`<h4 class="kicker report-group">${group}</h4>` : nothing}${propertyList({ label: group || "Details", items })}`)}`)] : [];
     const timelineCard = block(moments.timelineDay ? `Timeline · ${moments.timelineDay}` : "Timeline", html`${timeline({ label: "Report timeline", items: moments.timeline })}<p class="meta report-legend"><span class="report-legend__source"></span>Source event <span class="report-legend__system"></span>Grid record</p>`);
     // What the service links to this report (a fire and its evacuations, an outage in a storm), strongest link first.
@@ -112,7 +118,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const raw = (summary: string) => html`<details class="report-original"><summary>${summary}</summary><p class="report-quote report-quote--long">${original}</p></details>`;
     // The source's own words, as published; long bulletins fold after a preview.
     const originalCard = block("Original report", html`${original
-      ? long ? html`<p class="report-quote report-quote--long">${original.slice(0, 280).trimEnd()}…</p>${raw("Show full report")}` : html`<p class="report-quote">${original}</p>`
+      ? bulletin ? raw("Show the bulletin as issued") : long ? html`<p class="report-quote report-quote--long">${original.slice(0, 280).trimEnd()}…</p>${raw("Show full report")}` : html`<p class="report-quote">${original}</p>`
       : html`<p class="meta">${profile?.originalNote ?? "The source supplied no narrative."}</p>`}${fullOriginal ? html`<details class="report-original"><summary>Call transcript</summary><p class="report-quote report-quote--long">${fullOriginal}</p></details>` : nothing}<p class="meta">${linkedSource}${Number.isFinite(savedFirst) ? html` · first saved by Grid ${fmt(savedFirst)}` : nothing} · ${versionsLink}</p>`);
     // The summary is the body of most reports (few carry much else), so it sits in a card in
     // the main column under the map rather than loose above it.
