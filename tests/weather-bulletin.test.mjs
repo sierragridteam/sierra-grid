@@ -65,9 +65,9 @@ const alert = { id: "wx:1", layer: "WEATHER_ALERT", headline: "Winter Storm Watc
 const before = Date.parse("2026-12-28T12:00:00Z");
 const tile = (p, label) => p.stats.find((s) => s.label === label);
 
-test("a notice to come says when it starts, not its urgency", () => {
+test("a notice to come says when it starts, in four tiles at most", () => {
   const p = reportProfile(alert, [], before);
-  assert.deepEqual(p.stats.map((s) => s.label), ["Starts", "Ends", "Snow", "Wind gusts", "NWS severity", "Certainty"]);
+  assert.deepEqual(p.stats.map((s) => s.label), ["Starts", "Ends", "Snow", "Wind gusts"]);
   assert.deepEqual(tile(p, "Starts"), { label: "Starts", value: "Tue 04:00 PT", sub: "Dec 29 · in 24 h" });
   assert.equal(p.when, "Starts Tue, Dec 29, 04:00 PT");
   assert.deepEqual(p.timeline.map((m) => m.label), ["First saved by Grid", "Now", "Starts", "Ends"]);

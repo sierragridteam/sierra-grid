@@ -355,8 +355,6 @@ function weatherAlert(report: Report, revisions: Revision[], now: number): Profi
       time(ends <= now && !over ? "Ended" : "Ends", ends),
       ...(snow ? [{ label: "Snow", ...snow }] : []),
       ...(gusts ? [{ label: "Wind gusts", ...gusts }] : []),
-      { label: "NWS severity", value: w.nwsSeverity || "Not reported" },
-      { label: "Certainty", value: w.certainty || "Not reported" },
     ],
     bulletin: parts.length ? parts : undefined,
     // The NWS area description lists every zone in words; the zone codes say the same compactly.
