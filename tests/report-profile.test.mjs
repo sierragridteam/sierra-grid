@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reportProfile, duration, roadCauseText } from "../src/lib/report-profile.ts";
+import { alertParts, reportProfile, duration, roadCauseText } from "../src/lib/report-profile.ts";
 
 const base = { id: "x", headline: "h", status: "ACTIVE", severity: "MODERATE", category: "", areaLabel: "near Jamestown", provenance: { attribution: "cwwp2.dot.ca.gov" }, ingestedAt: "2026-11-09T19:33:00Z", observedAt: "2026-11-09T19:28:00Z", revision: "1" };
 const closure = { ...base, layer: "ROAD_INCIDENT", roadIncident: { logNumber: "1", closure: {
@@ -377,4 +377,29 @@ test("a monitored road that is not open says what set its status, and a change o
   const open = reportProfile({ ...roadEvent("OPEN"), revision: 1 }, [history[0]], at);
   assert.deepEqual(open.sections, []);
   assert.ok(!lines(open).some((l) => /Because/.test(l)));
+});
+
+const blizzard = { ...base, layer: "WEATHER_ALERT", headline: "Blizzard Warning", areaLabel: "", effective: "2026-11-09T19:11:00Z", expires: "2026-11-11T12:00:00Z",
+  description: "* WHAT...Heavy snow expected with near zero visibility. Total snow\naccumulations 2 to 5 feet between 5000 to 7000 feet.\n\n* WHERE...Northern Sierra above 5000 feet\n\n* WHEN...Until 4 AM PST Saturday.\n\n* IMPACTS...Travel will be extremely difficult to impossible.",
+  weatherAlert: { nwsSeverity: "Extreme", certainty: "Likely", urgency: "Expected", instruction: "Check the latest\nroad conditions.", zones: ["CAZ133", "CAZ139"], areaDesc: "Sierra Nevada of Sierra-Nevada-Placer Counties Above 5000 ft Including Interstate 80; Sierra Nevada of Calaveras-Tuolumne-Southern Alpine Counties Above 5000 ft" } };
+
+test("a weather alert shows its forecast in the source's words and its areas by name", () => {
+  const p = reportProfile(blizzard, [], now);
+  assert.deepEqual(p.sections.map((s) => [s.title, s.items.map((i) => i.label)]), [["Forecast", ["What", "Where", "When", "Impacts"]], ["Notice", ["Instruction", "Areas"]]]);
+  assert.equal(p.sections[0].items[0].value, "Heavy snow expected with near zero visibility. Total snow accumulations 2 to 5 feet between 5000 to 7000 feet.");
+  assert.equal(p.sections[0].items[3].value, "Travel will be extremely difficult to impossible.");
+  assert.deepEqual(p.sections[1].items[1].list, ["Sierra Nevada of Sierra-Nevada-Placer Counties Above 5000 ft Including Interstate 80", "Sierra Nevada of Calaveras-Tuolumne-Southern Alpine Counties Above 5000 ft"]);
+  assert.equal(p.codes, "NWS zones CAZ133, CAZ139");
+});
+
+test("alert text is split only at its own labels", () => {
+  // A red flag warning has a headline block first and labels of its own.
+  assert.deepEqual(alertParts("...RED FLAG WARNING REMAINS IN EFFECT...\n\n* AFFECTED AREA...Portions of California.\n\n* RELATIVE HUMIDITY...Daytime humidity 10 to 20%."),
+    [{ label: "Affected area", value: "Portions of California." }, { label: "Relative humidity", value: "Daytime humidity 10 to 20%." }]);
+  // Some offices send it all on one line.
+  assert.deepEqual(alertParts("* WHAT...Hot.  * WHERE...The valley.").map((i) => i.value), ["Hot.", "The valley."]);
+  assert.deepEqual(alertParts("Snowfall has moved out, therefore the warning will be allowed to expire."), []);
+  assert.deepEqual(alertParts(undefined), []);
+  // Without labelled parts, areas or an instruction there is no empty card.
+  assert.deepEqual(reportProfile({ ...blizzard, description: "Allowed to expire.", weatherAlert: { nwsSeverity: "Severe", zones: [], areaDesc: "" } }, [], now).sections, []);
 });

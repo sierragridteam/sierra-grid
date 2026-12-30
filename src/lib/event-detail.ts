@@ -88,8 +88,11 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const moments = profile ?? genericTimeline(report, s.revisions);
     const reported = moments.timeline.find(m => m.label === "Reported");
     const linkedSource = /^https?:\/\//.test(sourceUrl) ? html`<a href=${sourceUrl} target="_blank" rel="noopener noreferrer">${attribution} ↗</a>` : attribution;
+    const names = (list: string[]) => html`<ul class="report-names">${list.map(name => html`<li>${name}</li>`)}</ul>`;
+    // A regional alert can name thirty areas: the first few, the rest one click away.
+    const named = (list: string[]) => list.length > 6 ? html`${names(list.slice(0, 5))}<details class="report-older"><summary>Show ${list.length - 5} more</summary>${names(list.slice(5))}</details>` : names(list);
     const details = profile
-      ? profile.sections.map(section => block(section.title, propertyList({ label: section.title, items: section.items })))
+      ? profile.sections.map(section => block(section.title, propertyList({ label: section.title, items: section.items.map(({ list, ...item }) => list ? { ...item, value: named(list) } : item) })))
       : fields.length ? [block("Details", html`${groupFields(fields).map(([group, items]) => html`${group ? html`<h4 class="kicker report-group">${group}</h4>` : nothing}${propertyList({ label: group || "Details", items })}`)}`)] : [];
     const timelineCard = block(moments.timelineDay ? `Timeline · ${moments.timelineDay}` : "Timeline", html`${timeline({ label: "Report timeline", items: moments.timeline })}<p class="meta report-legend"><span class="report-legend__source"></span>Source event <span class="report-legend__system"></span>Grid record</p>`);
     // What the service links to this report (a fire and its evacuations, an outage in a storm), strongest link first.
@@ -147,7 +150,7 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
         ${s.next ? html`<button class="btn btn--outline btn--sm" type="button" ?disabled=${s.moreLoading} @click=${loadOlder}>Load older revisions</button>` : nothing}
         ${s.historyLoading || s.historyError || s.next ? html`<p class="meta" role="status">${s.historyLoading ? "Loading revisions…" : s.historyError || `${ordered.length} of ${total} revisions loaded.`}</p>` : nothing}
       </details></section>
-      <p class="report-source meta">Grid record <code>${report.id}</code></p>`,
+      <p class="report-source meta">Grid record <code>${report.id}</code>${profile?.codes ? html`<br>${profile.codes}` : nothing}</p>`,
     });
   }, { signal: ctx.signal });
 
