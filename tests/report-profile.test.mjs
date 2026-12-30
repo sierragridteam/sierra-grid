@@ -402,6 +402,9 @@ test("alert text is split only at its own labels", () => {
   // A flood watch's bullets and paragraphs stay apart, and dots inside a sentence are only dots.
   assert.deepEqual(alertParts("* ADDITIONAL DETAILS...\n- Heavy rain is\nexpected.\n- http://www.weather.gov/safety/flood")[0].list, ["Heavy rain is expected.", "http://www.weather.gov/safety/flood"]);
   assert.deepEqual(alertParts("* IMPACTS...Snow...heavy at times.\n\nThe next update is at 4 PM.")[0].list, ["Snow...heavy at times.", "The next update is at 4 PM."]);
+  assert.equal(alertParts("* WHAT...Snow levels 5000\n- 7000 feet.")[0].value, "Snow levels 5000 - 7000 feet.", "a range is not a bullet");
+  assert.equal(alertParts("* WHAT...- 10 degrees.")[0].value, "- 10 degrees.", "nor is a minus sign");
+  assert.deepEqual(alertParts("* IMPACTS...Expect:\n- Rock falls\n\n- Slides")[0].list, ["Expect:", "Rock falls", "Slides"]);
   // Some offices send it all on one line.
   assert.deepEqual(alertParts("* WHAT...Hot.  * WHERE...The valley.").map((i) => i.value), ["Hot.", "The valley."]);
   assert.deepEqual(alertParts("Snowfall has moved out, therefore the warning will be allowed to expire."), []);

@@ -335,9 +335,11 @@ function evacuation(report: Report, revisions: Revision[], now: number): Profile
   };
 }
 
-/** A bulletin's text without its hard line breaks; its own paragraphs and "- " bullets stay apart. */
+/** A bulletin's text without its hard line breaks; its own paragraphs and "- " bullets stay apart. A dash that wraps mid-sentence is a range ("5000\n- 7000 feet"), not a bullet. */
 function unwrapped(source?: string | null): Pick<ProfileItem, "value" | "list"> {
-  const blocks = String(source ?? "").split(/\n\s*\n|\n\s*(?=- )/).map((block) => block.replace(/\s+/g, " ").replace(/^- /, "").trim()).filter(Boolean);
+  const text = String(source ?? "").trim();
+  const breaks = text.startsWith("- ") ? /\n\s*\n|\n\s*(?=- )/ : /\n\s*\n|(?<=[.!?:]\s*)\n\s*(?=- )/;
+  const blocks = text.split(breaks).map((block) => block.replace(/\s+/g, " ").replace(/^- (?!\d)/, "").trim()).filter(Boolean);
   return blocks.length > 1 ? { list: blocks } : { value: blocks[0] };
 }
 
