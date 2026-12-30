@@ -34,6 +34,7 @@
 .report-older { border-top: var(--border-soft); }
 .report-older > summary { cursor: pointer; padding-block: var(--space-3); color: var(--brand-green); font-size: var(--fs-ui); }
 .report-history > button { margin-top: var(--space-4); }
+.report-names { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
 .report-source { overflow-wrap: anywhere; border-top: var(--border); padding-top: var(--space-4); }
 @media (min-width: 1100px) {
   .report-browser.has-selection { grid-template-columns: minmax(17rem, 0.8fr) minmax(0, 1.4fr); }

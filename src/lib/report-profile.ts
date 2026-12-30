@@ -11,7 +11,8 @@ import { ROAD_CHAINS_ON_RECORD_FROM, roadChainLevel } from "./road-corridor.ts";
 import { OTHER_OVERDUE, REPEATER_EVERY, REPEATER_OVERDUE, onRelaySchedule } from "./mesh-monitors.ts";
 
 export type ProfileStat = { label: string; value: string; sub?: string; progress?: { value: number; text: string } };
-export type ProfileItem = { label: string; value?: string; identifiers?: string[] };
+/** `list`: several entries, one a line. `shown`: how many of a long list to show before the rest fold. */
+export type ProfileItem = { label: string; value?: string; identifiers?: string[]; list?: string[]; shown?: number };
 export type ProfileSection = { title: string; items: ProfileItem[] };
 /** `source`: an event in the world (report, log line, planned time). `system`: Grid's own record-keeping. */
 export type MomentKind = "source" | "system";
@@ -24,6 +25,8 @@ export type Profile = {
   sections: ProfileSection[];
   /** Short identifier strings for the header meta line ("CHP log 261109MR0185"). */
   identifiers: string[];
+  /** Codes only a lookup needs, for the foot of the record ("NWS zones CAZ133, CAZ136"). */
+  codes?: string;
   /** CHP's numbered log lines (from data), oldest first. */
   log?: SourceLine[];
   /** Label for the map pin: where exactly. */
@@ -332,6 +335,30 @@ function evacuation(report: Report, revisions: Revision[], now: number): Profile
   };
 }
 
+/** A bulletin's text without its hard line breaks; its own paragraphs and "- " bullets stay apart. A dash that wraps mid-sentence is a range ("5000\n- 7000 feet"), not a bullet. */
+function unwrapped(source?: string | null): Pick<ProfileItem, "value" | "list"> {
+  const text = String(source ?? "").trim();
+  const breaks = text.startsWith("- ") ? /\n\s*\n|\n\s*(?=- )/ : /\n\s*\n|(?<=[.!?:]\s*)\n\s*(?=- )/;
+  const blocks = text.split(breaks).map((block) => block.replace(/\s+/g, " ").replace(/^- (?!\d)/, "").trim()).filter(Boolean);
+  return blocks.length > 1 ? { list: blocks } : { value: blocks[0] };
+}
+
+/**
+ * An alert's labelled parts ("* WHAT...Heavy snow expected") in the weather
+ * service's own words. Any label counts, so that a part with an unusual one is
+ * not read as the end of the part before it. Empty when the text has none, as
+ * when an alert is allowed to expire.
+ */
+export function alertParts(description?: string | null): ProfileItem[] {
+  const pieces = String(description ?? "").split(/(?:^|\s)\*\s*([A-Za-z0-9][^*.]{0,45}?)\s*\.{2,}/);
+  const parts: ProfileItem[] = [];
+  for (let i = 1; i + 1 < pieces.length; i += 2) {
+    const label = pieces[i].replace(/\s+/g, " "), content = unwrapped(pieces[i + 1]);
+    if (content.value || content.list) parts.push({ label: (label[0].toUpperCase() + label.slice(1).toLowerCase()).replace(/\brh\b/i, "RH"), ...content });
+  }
+  return parts;
+}
+
 function weatherAlert(report: Report, revisions: Revision[], now: number): Profile {
   const w = report.weatherAlert!;
   const ends = ms(report.expires);
@@ -342,8 +369,14 @@ function weatherAlert(report: Report, revisions: Revision[], now: number): Profi
       { label: "Urgency", value: w.urgency || "Not reported" },
       { label: "Ends", value: Number.isFinite(ends) ? `${clock.format(ends)} PT` : "Not given", sub: Number.isFinite(ends) ? (ends > now ? `in ${duration(ends - now)} · ${windowDay(ends, now)}` : "ended") : undefined },
     ],
-    // The NWS area description lists every zone in words; the zone codes say the same compactly.
-    sections: [{ title: "Notice", items: [{ label: "Instruction", value: w.instruction ? w.instruction.replace(/\s*\n\s*/g, " ") : undefined }, { label: "Zones", identifiers: w.zones?.length ? w.zones : undefined }] }],
+    sections: [
+      { title: "Forecast", items: alertParts(report.description) },
+      { title: "Notice", items: [
+        { label: "Instruction", ...unwrapped(w.instruction) },
+        { label: "Areas", shown: 5, list: (w.areaDesc ?? "").split(";").map((area) => area.trim()).filter(Boolean) },
+      ] },
+    ],
+    codes: w.zones?.length ? `NWS zones ${w.zones.join(", ")}` : undefined,
     identifiers: [],
     ...moments([{ at: ms(report.effective), label: "In effect" }, ...common(report, revisions), ...changes(revisions, () => ({})), { at: ends, label: "Ends" }], now),
   };
@@ -751,7 +784,7 @@ export function reportProfile(report: Report, revisions: Revision[] = [], now = 
   profile.identifiers.push(...(ids?.items ?? []).filter((item) => has(item.value)).map((item) => `${item.label} ${item.value}`));
   // Empty values and sections are dropped, so a sparse source does not show blank rows.
   profile.sections = profile.sections
-    .map((section) => ({ ...section, items: section.items.filter((item) => (item.identifiers ? item.identifiers.length : has(item.value))) }))
+    .map((section) => ({ ...section, items: section.items.filter((item) => (item.list ? item.list.length : item.identifiers ? item.identifiers.length : has(item.value))) }))
     .filter((section) => section.items.length);
   return profile;
 }
