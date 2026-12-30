@@ -11,8 +11,8 @@ import { ROAD_CHAINS_ON_RECORD_FROM, roadChainLevel } from "./road-corridor.ts";
 import { OTHER_OVERDUE, REPEATER_EVERY, REPEATER_OVERDUE, onRelaySchedule } from "./mesh-monitors.ts";
 
 export type ProfileStat = { label: string; value: string; sub?: string; progress?: { value: number; text: string } };
-/** `list`: several names, one a line. */
-export type ProfileItem = { label: string; value?: string; identifiers?: string[]; list?: string[] };
+/** `list`: several entries, one a line. `shown`: how many of a long list to show before the rest fold. */
+export type ProfileItem = { label: string; value?: string; identifiers?: string[]; list?: string[]; shown?: number };
 export type ProfileSection = { title: string; items: ProfileItem[] };
 /** `source`: an event in the world (report, log line, planned time). `system`: Grid's own record-keeping. */
 export type MomentKind = "source" | "system";
@@ -335,17 +335,24 @@ function evacuation(report: Report, revisions: Revision[], now: number): Profile
   };
 }
 
+/** A bulletin's text without its hard line breaks; its own paragraphs and "- " bullets stay apart. */
+function unwrapped(source?: string | null): Pick<ProfileItem, "value" | "list"> {
+  const blocks = String(source ?? "").split(/\n\s*\n|\n\s*(?=- )/).map((block) => block.replace(/\s+/g, " ").replace(/^- /, "").trim()).filter(Boolean);
+  return blocks.length > 1 ? { list: blocks } : { value: blocks[0] };
+}
+
 /**
  * An alert's labelled parts ("* WHAT...Heavy snow expected") in the weather
- * service's own words, unwrapped. Empty when the text has none, as when an
- * alert is allowed to expire.
+ * service's own words. Any label counts, so that a part with an unusual one is
+ * not read as the end of the part before it. Empty when the text has none, as
+ * when an alert is allowed to expire.
  */
 export function alertParts(description?: string | null): ProfileItem[] {
-  const pieces = String(description ?? "").split(/(?:^|\s)\*\s+([A-Z][A-Z /-]{2,40}?)\s*\.\.\./);
+  const pieces = String(description ?? "").split(/(?:^|\s)\*\s*([A-Za-z0-9][^*.]{0,45}?)\s*\.{2,}/);
   const parts: ProfileItem[] = [];
   for (let i = 1; i + 1 < pieces.length; i += 2) {
-    const value = pieces[i + 1].replace(/\s+/g, " ").trim();
-    if (value) parts.push({ label: pieces[i][0] + pieces[i].slice(1).toLowerCase(), value });
+    const label = pieces[i].replace(/\s+/g, " "), content = unwrapped(pieces[i + 1]);
+    if (content.value || content.list) parts.push({ label: (label[0].toUpperCase() + label.slice(1).toLowerCase()).replace(/\brh\b/i, "RH"), ...content });
   }
   return parts;
 }
@@ -363,8 +370,8 @@ function weatherAlert(report: Report, revisions: Revision[], now: number): Profi
     sections: [
       { title: "Forecast", items: alertParts(report.description) },
       { title: "Notice", items: [
-        { label: "Instruction", value: w.instruction ? w.instruction.replace(/\s*\n\s*/g, " ") : undefined },
-        { label: "Areas", list: (w.areaDesc ?? "").split(";").map((area) => area.trim()).filter(Boolean) },
+        { label: "Instruction", ...unwrapped(w.instruction) },
+        { label: "Areas", shown: 5, list: (w.areaDesc ?? "").split(";").map((area) => area.trim()).filter(Boolean) },
       ] },
     ],
     codes: w.zones?.length ? `NWS zones ${w.zones.join(", ")}` : undefined,

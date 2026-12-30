@@ -396,6 +396,12 @@ test("alert text is split only at its own labels", () => {
   // A red flag warning has a headline block first and labels of its own.
   assert.deepEqual(alertParts("...RED FLAG WARNING REMAINS IN EFFECT...\n\n* AFFECTED AREA...Portions of California.\n\n* RELATIVE HUMIDITY...Daytime humidity 10 to 20%."),
     [{ label: "Affected area", value: "Portions of California." }, { label: "Relative humidity", value: "Daytime humidity 10 to 20%." }]);
+  // An unusual label starts its own part; its text is never filed under the one before.
+  assert.deepEqual(alertParts("* WINDS...North 20 mph.\n\n* 20 FOOT WINDS...Gusts 45 mph.\n\n* RELATIVE HUMIDITY (RH)...8 percent.\n\n* WIND, SNOW...Both.\n\n* ADDITIONAL\nDETAILS...More.\n\n*WHERE..Here.").map((i) => [i.label, i.value]),
+    [["Winds", "North 20 mph."], ["20 foot winds", "Gusts 45 mph."], ["Relative humidity (RH)", "8 percent."], ["Wind, snow", "Both."], ["Additional details", "More."], ["Where", "Here."]]);
+  // A flood watch's bullets and paragraphs stay apart, and dots inside a sentence are only dots.
+  assert.deepEqual(alertParts("* ADDITIONAL DETAILS...\n- Heavy rain is\nexpected.\n- http://www.weather.gov/safety/flood")[0].list, ["Heavy rain is expected.", "http://www.weather.gov/safety/flood"]);
+  assert.deepEqual(alertParts("* IMPACTS...Snow...heavy at times.\n\nThe next update is at 4 PM.")[0].list, ["Snow...heavy at times.", "The next update is at 4 PM."]);
   // Some offices send it all on one line.
   assert.deepEqual(alertParts("* WHAT...Hot.  * WHERE...The valley.").map((i) => i.value), ["Hot.", "The valley."]);
   assert.deepEqual(alertParts("Snowfall has moved out, therefore the warning will be allowed to expire."), []);

@@ -90,9 +90,9 @@ export function reportDetail(ctx: Context, host: HTMLElement, close?: DetailClos
     const linkedSource = /^https?:\/\//.test(sourceUrl) ? html`<a href=${sourceUrl} target="_blank" rel="noopener noreferrer">${attribution} ↗</a>` : attribution;
     const names = (list: string[]) => html`<ul class="report-names">${list.map(name => html`<li>${name}</li>`)}</ul>`;
     // A regional alert can name thirty areas: the first few, the rest one click away.
-    const named = (list: string[]) => list.length > 6 ? html`${names(list.slice(0, 5))}<details class="report-older"><summary>Show ${list.length - 5} more</summary>${names(list.slice(5))}</details>` : names(list);
+    const named = (list: string[], shown = list.length) => list.length > shown + 1 ? html`${names(list.slice(0, shown))}<details class="report-older"><summary>Show ${list.length - shown} more</summary>${names(list.slice(shown))}</details>` : names(list);
     const details = profile
-      ? profile.sections.map(section => block(section.title, propertyList({ label: section.title, items: section.items.map(({ list, ...item }) => list ? { ...item, value: named(list) } : item) })))
+      ? profile.sections.map(section => block(section.title, propertyList({ label: section.title, items: section.items.map(({ list, shown, ...item }) => list ? { ...item, value: named(list, shown) } : item) })))
       : fields.length ? [block("Details", html`${groupFields(fields).map(([group, items]) => html`${group ? html`<h4 class="kicker report-group">${group}</h4>` : nothing}${propertyList({ label: group || "Details", items })}`)}`)] : [];
     const timelineCard = block(moments.timelineDay ? `Timeline · ${moments.timelineDay}` : "Timeline", html`${timeline({ label: "Report timeline", items: moments.timeline })}<p class="meta report-legend"><span class="report-legend__source"></span>Source event <span class="report-legend__system"></span>Grid record</p>`);
     // What the service links to this report (a fire and its evacuations, an outage in a storm), strongest link first.
